@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
@@ -26,6 +27,8 @@ from .api import (
     TimeTreeBusy,
     TimeTreeClient,
     TimeTreeConnectionError,
+    TimeTreeInvalidCredentials,
+    TimeTreeRateLimited,
     TimeTreeSessionExpired,
 )
 from .const import (
@@ -64,6 +67,16 @@ MEMBER_CACHE = timedelta(hours=1)
 ON_DEMAND_BUDGET = 30
 ON_DEMAND_WINDOW = timedelta(minutes=1)
 RELOGIN_COOLDOWN = timedelta(minutes=5)
+# Pause between logins after one failed for a temporary reason (outage, timeout)
+# or because TimeTree limits logins. Applies to all calendars of the account.
+LOGIN_RETRY_DELAY = timedelta(minutes=5)
+RATE_LIMIT_DELAY = timedelta(minutes=30)
+# A calendar TimeTree refuses even right after a login is still polled as usual,
+# but causes further logins less and less often: a hiccup recovers quickly, a
+# calendar the account lost access to does not flood the login endpoint.
+REFUSED_LOGIN_DELAY = timedelta(minutes=15)  # doubles with every refusal ...
+REFUSED_LOGIN_DELAY_MAX = timedelta(hours=6)  # ... up to this
+_LOGIN_STATE_KEY = f"{DOMAIN}_login_state"
 MAX_HINTS = 100
 _HINT_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 ISSUE_API_CHANGED = "api_changed"
@@ -83,6 +96,32 @@ def async_get_timetree_session(hass: HomeAssistant) -> aiohttp.ClientSession:
         session = async_create_clientsession(hass, cookie_jar=aiohttp.DummyCookieJar())
         hass.data[_SESSION_KEY] = session
     return session
+
+
+@dataclass(slots=True)
+class LoginState:
+    """Login pauses of one config entry.
+
+    Kept outside the account object, which is recreated on every setup retry.
+    """
+
+    blocked_until: datetime | None = None
+    # calendar id -> (number of refusals in a row, no login before)
+    refused: dict[int, tuple[int, datetime]] = field(default_factory=dict)
+
+    def may_login(self, calendar_id: int) -> bool:
+        """Whether this calendar may cause a login right now."""
+        refused = self.refused.get(calendar_id)
+        return refused is None or dt_util.utcnow() >= refused[1]
+
+    def record_refusal(self, calendar_id: int) -> None:
+        """TimeTree refused this calendar although the login just succeeded."""
+        if not self.may_login(calendar_id):
+            return  # parallel requests hit by the same refusal count once
+        count = self.refused.get(calendar_id, (0, None))[0] + 1
+        # the exponent is capped, the delay reaches its maximum long before
+        delay = min(REFUSED_LOGIN_DELAY * 2 ** min(count - 1, 10), REFUSED_LOGIN_DELAY_MAX)
+        self.refused[calendar_id] = (count, dt_util.utcnow() + delay)
 
 
 class TimeTreeAccount:
@@ -108,6 +147,9 @@ class TimeTreeAccount:
         self._budget_window: datetime | None = None
         self._budget_used = 0
         self._relogin_failed_at: datetime | None = None
+        self.login_state: LoginState = hass.data.setdefault(_LOGIN_STATE_KEY, {}).setdefault(
+            entry.entry_id, LoginState()
+        )
 
     def spend_budget(self) -> None:
         """Count one on-demand upstream request; raise TimeTreeBusy when exhausted."""
@@ -145,19 +187,35 @@ class TimeTreeAccount:
             coordinator.async_tick(dt_util.as_local(now))
 
     async def async_relogin(self, failed_session_id: str | None) -> None:
-        """Log in again unless another calendar already renewed the session."""
+        """Log in again unless another calendar already renewed the session.
+
+        Only rejected credentials raise ConfigEntryAuthFailed: Home Assistant
+        stops polling after it until the user signs in again. Everything else
+        (outage, rate limit, unexpected answer) raises UpdateFailed, so the
+        next scheduled sync simply tries again.
+        """
         async with self._login_lock:
             if self.client.session_id and self.client.session_id != failed_session_id:
                 return
+            now = dt_util.utcnow()
+            blocked_until = self.login_state.blocked_until
+            if blocked_until and now < blocked_until:
+                raise UpdateFailed("TimeTree re-login is paused after a recent failure")
             entry = self.entry
             try:
                 session_id = await self.client.async_login(
                     entry.data[CONF_EMAIL], entry.data[CONF_PASSWORD]
                 )
-            except TimeTreeAuthError as err:
+            except TimeTreeInvalidCredentials as err:
                 raise ConfigEntryAuthFailed("TimeTree re-login rejected") from err
-            except TimeTreeConnectionError as err:
-                raise UpdateFailed(f"TimeTree re-login failed: {err}") from err
+            except (TimeTreeAuthError, TimeTreeConnectionError) as err:
+                rate_limited = isinstance(err, TimeTreeRateLimited)
+                self.login_state.blocked_until = now + (
+                    RATE_LIMIT_DELAY if rate_limited else LOGIN_RETRY_DELAY
+                )
+                reason = str(err) or type(err).__name__
+                raise UpdateFailed(f"TimeTree re-login failed: {reason}") from err
+            self.login_state.blocked_until = None
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_SESSION_ID: session_id}
             )
@@ -196,6 +254,7 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         self._calendar_id = int(calendar_id)
         self.calendar_name = calendar_name
         self.store = EventStore()
+        self._full_sync_due = False
         self.api_change_streak = 0
         self.last_error_kind: str | None = None
         # Reminders due before setup are not replayed after a restart.
@@ -219,11 +278,19 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
 
     async def _async_with_session(self, call):
         """Run an on-demand API call, renewing the session once if needed."""
+        used_session = self._client.session_id
         try:
             return await call()
         except TimeTreeSessionExpired:
-            await self._account.async_relogin_on_demand(self._client.session_id)
-            return await call()
+            login_state = self._account.login_state
+            if not login_state.may_login(self._calendar_id):
+                raise TimeTreeBusy("calendar refused recently") from None
+            await self._account.async_relogin_on_demand(used_session)
+            try:
+                return await call()
+            except TimeTreeSessionExpired:
+                login_state.record_refusal(self._calendar_id)
+                raise
 
     def _cache_put(self, uid: str, at: datetime, comments: list[dict] | None) -> None:
         self._comments.pop(uid, None)
@@ -357,19 +424,27 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
 
     async def _async_update_data(self) -> EventStore:
         """Pull changes since the last cursor; re-login once if the session died."""
+        login_state = self._account.login_state
         for attempt in (1, 2):
+            used_session = self._client.session_id
             try:
                 result = await self._client.async_sync_all_events(
-                    self._calendar_id, self.store.cursor
+                    self._calendar_id, None if self._full_sync_due else self.store.cursor
                 )
             except TimeTreeSessionExpired:
+                self.last_error_kind = "auth"
                 if attempt == 2:
-                    self.last_error_kind = "auth"
-                    raise ConfigEntryAuthFailed("TimeTree session could not be renewed")
+                    login_state.record_refusal(self._calendar_id)
+                    # The login itself was just accepted, so asking for the
+                    # password again would not help – retry with the next sync.
+                    raise UpdateFailed("TimeTree refused the renewed session")
+                if not login_state.may_login(self._calendar_id):
+                    raise UpdateFailed("TimeTree refuses access to this calendar")
                 _LOGGER.debug("TimeTree session expired, attempting re-login")
-                await self._account.async_relogin(self._client.session_id)
-                # A fresh session means the old cursor may be stale – start over.
-                self.store.reset()
+                await self._account.async_relogin(used_session)
+                # A fresh session means the old cursor may be stale – start over,
+                # but keep the known events until the full sync has succeeded.
+                self._full_sync_due = True
                 continue
             except TimeTreeApiChanged as err:
                 self._record_api_change(err)
@@ -378,16 +453,19 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
                 self.last_error_kind = "connection"
                 raise UpdateFailed(f"TimeTree unreachable: {err}") from err
 
-            self.store.merge(result.events, result.since)
+            login_state.refused.pop(self._calendar_id, None)
+            if self._full_sync_due:
+                self.store.replace(result.events, result.since)
+                self._full_sync_due = False
+            else:
+                self.store.merge(result.events, result.since)
             self._record_success()
             self.last_sync = dt_util.utcnow()
             # Labels are cheap (one small GET) and rarely change; refresh
             # them alongside the events so colours and names stay current.
             try:
                 self.store.set_labels(await self._client.async_get_labels(self._calendar_id))
-            except TimeTreeSessionExpired:
-                raise
-            except TimeTreeConnectionError as err:
+            except (TimeTreeSessionExpired, TimeTreeConnectionError) as err:
                 _LOGGER.debug("Keeping previous TimeTree labels: %s", err)
             # Recurrence expansion is CPU-bound and ``ical`` timelines are
             # lazy, so materialise the window here, off the event loop.

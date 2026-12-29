@@ -113,6 +113,15 @@ class EventStore:
         self._timelines.clear()
         self._window = []
 
+    def replace(self, events: list[dict[str, Any]], cursor: int) -> None:
+        """Swap in the result of a full sync.
+
+        Unlike :meth:`reset` the old window stays readable until the next
+        :meth:`build_window`, so the entity does not go blank in between.
+        """
+        self._raw.clear()
+        self.merge(events, cursor)
+
     def merge(self, events: list[dict[str, Any]], cursor: int) -> None:
         """Apply one sync result: upsert live events, drop deleted ones."""
         for raw in events:

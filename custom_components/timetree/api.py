@@ -169,12 +169,17 @@ class TimeTreeClient:
                     _LOGGER.debug("TimeTree login failed: HTTP %s code %s", resp.status, code)
                     if code == API_ERROR_INVALID_CREDENTIALS:
                         raise TimeTreeInvalidCredentials
-                    if code == API_ERROR_RATE_LIMITED:
+                    if code == API_ERROR_RATE_LIMITED or resp.status == 429:
                         raise TimeTreeRateLimited
+                    if resp.status == 401:
+                        raise TimeTreeInvalidCredentials
+                    if resp.status >= 500:
+                        # an outage says nothing about the credentials
+                        raise TimeTreeConnectionError(f"HTTP {resp.status} for login")
                     raise TimeTreeAuthError(f"HTTP {resp.status}")
                 cookie = resp.cookies.get(SESSION_COOKIE)
-        except aiohttp.ClientError as err:
-            raise TimeTreeConnectionError(str(err)) from err
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise TimeTreeConnectionError(str(err) or type(err).__name__) from err
 
         if cookie is None or not cookie.value:
             raise TimeTreeAuthError("Login response carried no session cookie")
@@ -199,8 +204,8 @@ class TimeTreeClient:
                     # content and would end up in logs / repair issues.
                     raise TimeTreeConnectionError(f"HTTP {resp.status} for {path.split('?')[0]}")
                 return await resp.json(content_type=None)
-        except aiohttp.ClientError as err:
-            raise TimeTreeConnectionError(str(err)) from err
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise TimeTreeConnectionError(str(err) or type(err).__name__) from err
 
     async def async_list_calendars(self) -> list[TimeTreeCalendarInfo]:
         """Return all calendars visible to the logged-in account."""
@@ -225,17 +230,10 @@ class TimeTreeClient:
     async def async_get_labels(self, calendar_id: int) -> dict[int, TimeTreeLabel]:
         """Return the calendar's colour labels keyed by label id.
 
-        A missing or failing labels endpoint is not fatal – events still
-        sync – so this returns an empty dict instead of raising for HTTP
-        errors other than an expired session.
+        Raises like every other request; the caller keeps the labels it
+        already knows, because events sync fine without them.
         """
-        try:
-            data = await self._get_json(f"/calendar/{calendar_id}/labels")
-        except TimeTreeSessionExpired:
-            raise
-        except TimeTreeConnectionError as err:
-            _LOGGER.debug("TimeTree labels unavailable for %s: %s", calendar_id, err)
-            return {}
+        data = await self._get_json(f"/calendar/{calendar_id}/labels")
         if not isinstance(data, dict):
             return {}
         result: dict[int, TimeTreeLabel] = {}

@@ -78,6 +78,20 @@ def test_timeline_is_cached_per_timezone_and_invalidated_on_merge():
     assert sorted(starts) == ["a", "b"]
 
 
+def test_replace_drops_old_events_but_keeps_the_window_until_rebuilt():
+    store = EventStore()
+    store.merge([_raw("old", "Alt")], cursor=1)
+    start = datetime(2026, 10, 1, tzinfo=BERLIN)
+    end = datetime(2026, 10, 20, tzinfo=BERLIN)
+    store.build_window(BERLIN, start, end)
+
+    store.replace([_raw("new", "Neu")], cursor=2)
+    assert store.cursor == 2
+    assert not store.has("old") and store.has("new")
+    assert [i.uid for i in store.window] == ["old"]
+    assert [i.uid for i in store.build_window(BERLIN, start, end)] == ["new"]
+
+
 def test_build_window_materialises_sorted_occurrences_and_is_cleared_on_reset():
     store = EventStore()
     weekly = _raw("w", "Wöchentlich")

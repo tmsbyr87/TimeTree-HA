@@ -9,6 +9,7 @@ from aioresponses import aioresponses
 from custom_components.timetree.api import (
     TimeTreeClient,
     TimeTreeConnectionError,
+    TimeTreeAuthError,
     TimeTreeInvalidCredentials,
     TimeTreeRateLimited,
     TimeTreeSessionExpired,
@@ -48,6 +49,27 @@ async def test_login_rate_limited(session):
         m.put(LOGIN, status=429, payload={"error": {"code": -495}})
         with pytest.raises(TimeTreeRateLimited):
             await TimeTreeClient(session).async_login("a@b.de", "pw")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "payload", "expected"),
+    [
+        (500, {}, TimeTreeConnectionError),
+        (503, {}, TimeTreeConnectionError),
+        (429, {}, TimeTreeRateLimited),
+        (401, {}, TimeTreeInvalidCredentials),
+        (403, {}, TimeTreeAuthError),
+        # TimeTree's own error code wins over the HTTP status
+        (500, {"error": {"code": -702}}, TimeTreeInvalidCredentials),
+    ],
+)
+async def test_login_failure_is_classified(session, status, payload, expected):
+    with aioresponses() as m:
+        m.put(LOGIN, status=status, payload=payload)
+        with pytest.raises(expected) as err:
+            await TimeTreeClient(session).async_login("a@b.de", "pw")
+    assert err.type is expected
 
 
 @pytest.mark.asyncio
@@ -141,11 +163,22 @@ async def test_error_message_does_not_leak_response_body(session):
 
 
 @pytest.mark.asyncio
-async def test_get_labels_is_not_fatal_on_http_error(session):
+async def test_get_labels_reports_http_error(session):
     with aioresponses() as m:
         m.get(f"{API_BASE_URL}/calendar/42/labels", status=500, body="nope")
-        labels = await TimeTreeClient(session, session_id="s").async_get_labels(42)
-    assert labels == {}
+        with pytest.raises(TimeTreeConnectionError):
+            await TimeTreeClient(session, session_id="s").async_get_labels(42)
+
+
+@pytest.mark.asyncio
+async def test_timeouts_are_connection_errors(session):
+    with aioresponses() as m:
+        m.put(LOGIN, exception=TimeoutError())
+        m.get(f"{API_BASE_URL}/calendars?since=0", exception=TimeoutError())
+        with pytest.raises(TimeTreeConnectionError):
+            await TimeTreeClient(session).async_login("a@b.de", "pw")
+        with pytest.raises(TimeTreeConnectionError):
+            await TimeTreeClient(session, session_id="s").async_list_calendars()
 
 
 @pytest.mark.asyncio
