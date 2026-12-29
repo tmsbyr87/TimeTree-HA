@@ -34,7 +34,8 @@
 | 📊 **Sensors** | *Events today* and *Next event*, ready for dashboards and templates |
 | 🔔 **TimeTree reminders** | The alerts you set in TimeTree fire a `timetree_reminder` event – with a ready-made blueprint for push and voice |
 | 💬 **Comments & details** | Event comments in the card's detail sheet and via the `timetree.get_event_details` action |
-| 🗓️ **Dashboard card** | Agenda, *Today & tomorrow*, week and month view, tabs, label chips – responsive, light & dark |
+| ✍️ **Add events right on the card** | Tap a day, type *Football tomorrow 17:30*, pick a label, done. Edit and delete too – opt-in, saved in TimeTree for everyone |
+| 🗓️ **Dashboard card** | Agenda, *Today & tomorrow*, week and month view, tabs, weather, person filter, label chips – responsive, light & dark |
 | 🔄 **Always current** | Refresh interval of your choice (5–120 min), card updates right after each sync, refresh button, *last sync* sensor |
 | 🛟 **Built to last** | Diagnostics without personal data, a repair notice if TimeTree changes its API, request limits that protect your account |
 
@@ -103,6 +104,7 @@ You get one entry per TimeTree account and, for every selected calendar, a devic
 Open the entry's **Configure** dialog to
 
 - **add or remove calendars** — calendars you joined later show up here; deselected calendars are removed together with their entities
+- allow **creating and editing events** – off by default, see [below](#creating-and-editing-events)
 - set the **refresh interval** – how often TimeTree is asked for changes: 5–120 minutes, default 15. Choose what suits you; syncing is incremental, so a short interval is cheap.
 
 **How fast do changes from the TimeTree app arrive?** TimeTree offers no push, so the integration polls. A change you make in the app shows up with the next sync – at the latest after your refresh interval. The dashboard card reloads within seconds after every sync, shows *updated 3 min ago* in its header and has a **refresh button** to ask TimeTree right away (manual refreshes are bundled to at most one every 30 seconds to protect your account).
@@ -136,6 +138,8 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 - **Readable at a glance** — *Today* / *Tomorrow* labels, the running event highlighted with *Now*, all-day events first, locations and (optionally) descriptions.
 - **Your TimeTree labels** — colours and names come straight from TimeTree. Show them on each event, filter the card to selected labels in the editor, or switch on the **chip bar** so anyone can toggle labels right on the card (remembered per device).
 - **Four views** — *Agenda* (the next days), *Today & tomorrow* (two columns on wide cards, past events dimmed), *Week* (Monday–Sunday with coloured bars, multi-day events run across the days, buttons to change the week; ideal for a wall tablet) and *Month* (grid with navigation; tap a day to see its events). Switch on **tabs** and everyone can change the view right on the card; the choice is remembered per device.
+- **Create and edit events** — tap **+** or a free spot in the week. Type the way you talk (*Dentist Friday 9:15*) and take the suggested day and time with one tap; labels are one tap as well. Events that do not repeat can be changed and deleted from their detail sheet. Needs *Create and edit events* in the integration's options (see [below](#creating-and-editing-events)). Creating works with any calendar that supports it.
+- **Made for the wall** — add a `weather_entity` to see the forecast next to the days, `person_filter` to show one family member's events, and `auto_return` so the card goes back to today when nobody touches it.
 - **Event details** — tapping an event opens a clean detail sheet: date, time and duration, location (opens in Maps), label, notes with clickable links, calendar, the event's **TimeTree comments** and a hint when the event has photos. No entity history graphs.
 - **Localised** — German and English, date/time formats follow your Home Assistant locale.
 
@@ -158,6 +162,10 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 | `view` | `agenda` | `agenda`, `today` (today & tomorrow), `week` or `month`. The week starts on Monday unless you set another first day in your Home Assistant profile |
 | `tabs` | `false` | Tab bar to switch views on the card |
 | `show_comments` | `true` | Load TimeTree comments in the detail sheet |
+| `show_add` | `true` | **+** button, tap on a free day and *Edit* – only if the calendar allows changes |
+| `weather_entity` | — | A `weather.*` entity with a daily forecast, shown next to the days |
+| `person_filter` | `false` | Chips to show one person's events only (TimeTree calendars) |
+| `auto_return` | `0` | Minutes without a touch until the card returns to the current week or month; `0` = never |
 | `show_sync` | `true` | *Updated 3 min ago* and a refresh button in the header (TimeTree calendars) |
 | `tap_action` | `dialog` | `dialog` (detail sheet), `more-info` (entity dialog), `none` |
 | `accent_color` | theme primary | Any CSS colour, e.g. `#2ecc84` |
@@ -179,6 +187,7 @@ entities:
   - calendar.family
 title: Family calendar
 icon: mdi:calendar-heart
+weather_entity: weather.home   # optional
 view: agenda        # agenda | today | week | month
 tabs: true          # let everyone switch views on the card
 days: 7
@@ -191,6 +200,31 @@ tap_action: dialog
 Labels are read from the calendar entity's `labels` attribute (TimeTree calendars only); events are fetched from `/api/timetree/events/<entity>` so each one carries its label. Other calendar integrations fall back to Home Assistant's standard calendar API and simply have no labels.
 
 > Running Lovelace in YAML mode? Add `/timetree_card/timetree-card.js` as a *module* resource yourself — the integration logs the exact URL at startup.
+
+## Creating and editing events
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/new-event.png" alt="New event with suggested day and time" width="70%" />
+</p>
+
+Switch on **Create and edit events** under **Settings → Devices & services → TimeTree → Configure**. Everyone who may control the calendar in Home Assistant can then add, change and delete events – and as in the TimeTree app, **every member of the calendar sees the change**.
+
+It works from the dashboard card, from Home Assistant's own calendar and in automations:
+
+```yaml
+action: timetree.create_event
+data:
+  entity_id: calendar.family
+  summary: Take out the bins
+  label: Household          # name or id, optional
+  start_date_time: "2027-01-12 18:00:00"
+  end_date_time: "2027-01-12 18:15:00"
+```
+
+`timetree.update_event` and `timetree.delete_event` take the event's `uid`. `calendar.create_event` works as well.
+
+- **Recurring events** can be created from Home Assistant's calendar, but only changed in the TimeTree app.
+- If TimeTree does not confirm a change, you get a message and nothing is repeated automatically, so no event is created twice.
 
 ## Using it
 
@@ -301,6 +335,10 @@ actions:
 **Einrichtung:** Einstellungen → Geräte & Dienste → Integration hinzufügen → **TimeTree** → E-Mail und Passwort eingeben → Kalender ankreuzen (mehrere möglich). Pro Kalender entsteht eine `calendar.*`-Entität, die sich wie jeder andere HA-Kalender verwenden lässt. Dazu kommen die Sensoren „Termine heute“ und „Nächster Termin“ sowie (deaktiviert) je ein Kalender pro TimeTree-Label. In TimeTree gesetzte Erinnerungen lösen das Ereignis `timetree_reminder` aus; der mitgelieferte Blueprint „TimeTree reminder“ macht daraus Push-Nachrichten oder Sprachansagen. **Aktualität:** TimeTree bietet kein Push – die Integration fragt im einstellbaren Intervall ab (5–120 Minuten, Standard 15, unter **Konfigurieren**). Die Karte lädt direkt nach jedem Abgleich nach, zeigt „vor 3 Min.“ und hat einen Aktualisieren-Knopf; der Sensor „Letzte Synchronisierung“ zeigt den letzten erfolgreichen Abgleich.
 
 Mit der Aktion `timetree.get_event_details` holen Automationen einen Termin samt Kommentaren. Weitere Kalender und das Aktualisierungsintervall lassen sich später über **Konfigurieren** ändern; bestehende Einträge aus Version 1.3 oder älter werden automatisch übernommen, die Entitäts-ID bleibt gleich.
+
+**Termine anlegen:** Unter **Konfigurieren** „Termine anlegen und bearbeiten“ einschalten. Danach auf der Karte **+** oder einen freien Tag antippen, z. B. „Fußball morgen 17:30“ eintippen, Vorschlag übernehmen, Label wählen, speichern. Ändern und Löschen geht im Termin (Serientermine nur in der TimeTree-App). Änderungen sehen alle Mitglieder des Kalenders. Für Automationen gibt es `timetree.create_event`, `timetree.update_event` und `timetree.delete_event`.
+
+**Fürs Wandtablet:** Wetter neben den Tagen (`weather_entity`), Personen-Filter (`person_filter`) und automatische Rückkehr zu heute (`auto_return`).
 
 **Karte:** Die mitgelieferte Karte *TimeTree Agenda* erscheint nach dem Neustart automatisch in der Kartenauswahl – mit den Ansichten Agenda, Heute & Morgen, Woche (Montag bis Sonntag mit farbigen Balken) und Monat (optional per Reiter umschaltbar), Label-Filter und Detail-Dialog mit Kommentaren. Hell/dunkel, Handy, Tablet und Desktop.
 
