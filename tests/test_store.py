@@ -90,7 +90,9 @@ def test_build_window_materialises_sorted_occurrences_and_is_cleared_on_reset():
 
     assert window is store.window
     # 3.10. (a + w), 10.10. (w), 17.10. (w) → 4 occurrences, sorted by start
-    assert [i.uid for i in window] == ["a", "w", "w", "w"]
+    # (events with the same start have no defined order, it differs between ical versions)
+    assert sorted(i.uid for i in window[:2]) == ["a", "w"]
+    assert [i.uid for i in window[2:]] == ["w", "w"]
     starts = [i.dtstart for i in window]
     assert starts == sorted(starts)
 

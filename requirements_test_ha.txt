@@ -1,2 +1,5 @@
 pytest-homeassistant-custom-component
+# The test package patches habluetooth internals that 10.0 removed. Drop this
+# limit once a newer pytest-homeassistant-custom-component supports it.
+habluetooth<10
 ical>=10.0.0
