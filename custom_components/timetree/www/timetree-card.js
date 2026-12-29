@@ -39,7 +39,7 @@ const STRINGS = {
     fPlace: "Ort", fNote: "Notiz", more2: "Ort und Notiz", take: (x) => `${x} übernehmen`, needTitle: "Bitte einen Titel eingeben.",
     badTimes: "Das Ende liegt vor dem Beginn.", failed: "Das hat nicht geklappt.", saved: "Termin gespeichert", removed: "Termin gelöscht",
     unsure: "Verbindung verloren: Es ist unklar, ob gespeichert wurde. Bitte im Kalender nachsehen.", look: "Im Kalender nachsehen",
-    series: "Serientermin – ändern geht nur in der TimeTree-App", everyone: "Alle", onlyPerson: (n) => `Nur Termine mit ${n}`,
+    series: "Serientermin – ändern geht nur in der TimeTree-App", everyone: "Alle", allCalendars: "Alle Kalender", onlyCalendar: (n) => `Nur Termine aus ${n}`, onlyPerson: (n) => `Nur Termine mit ${n}`,
   },
   en: {
     today: "Today", tomorrow: "Tomorrow", yesterday: "Yesterday", allDay: "All day",
@@ -62,7 +62,7 @@ const STRINGS = {
     fPlace: "Location", fNote: "Note", more2: "Location and note", take: (x) => `Use ${x}`, needTitle: "Please enter a title.",
     badTimes: "The end is before the start.", failed: "That did not work.", saved: "Event saved", removed: "Event deleted",
     unsure: "Connection lost: it is unclear whether this was saved. Please check the calendar.", look: "Check the calendar",
-    series: "Recurring event – can only be changed in the TimeTree app", everyone: "Everyone", onlyPerson: (n) => `Only events with ${n}`,
+    series: "Recurring event – can only be changed in the TimeTree app", everyone: "Everyone", allCalendars: "All calendars", onlyCalendar: (n) => `Only events from ${n}`, onlyPerson: (n) => `Only events with ${n}`,
   },
 };
 
@@ -91,6 +91,7 @@ const DEFAULTS = {
   tabs: false,           // tab bar to switch views on the card (choice remembered per device)
   show_comments: true,   // TimeTree comments in the detail dialog
   show_add: true,        // create and edit events on the card (if the calendar allows it)
+  calendar_filter: false, // chips to show one calendar only (cards with several calendars)
   person_filter: false,  // chips to show one person's events only (TimeTree calendars)
   weather_entity: "",    // weather.* entity: daily forecast next to the dates
   auto_return: 0,        // minutes without a touch until the card returns to the current week/month (0 = never)
@@ -272,7 +273,8 @@ const STYLE = `
   @container card (max-width: 520px) { .week .wx { flex-direction: column; gap: 0; font-size: .7rem; } .week .wx .lo { display: none; } }
   .chip .av { width: 18px; height: 18px; margin-left: -5px; border-radius: 50%; display: grid; place-items: center; font-size: .85em; font-weight: 700; flex: none;
     background: color-mix(in srgb, var(--tt-accent) 22%, transparent); color: var(--primary-text-color); }
-  .chip.person { --c: var(--tt-accent); }
+  .chip.single { --c: var(--tt-accent); }
+  .chip.single ha-icon { --mdc-icon-size: 16px; margin-left: -2px; color: var(--tt-muted); }
   .addbtn { border: none; cursor: pointer; flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; margin: 0; padding: 0;
     background: var(--tt-accent); color: var(--text-primary-color, #fff); }
   .addbtn ha-icon { --mdc-icon-size: 24px; }
@@ -539,6 +541,7 @@ class TimeTreeCard extends HTMLElement {
     this._comments = new Map(); // uid -> { status, items }
     this._form = null;          // event being created or edited
     this._person = null;        // person filter: show only this person's events
+    this._cal = null;           // calendar filter: show only this entity's events
     this._wx = new Map();       // day key -> forecast
     this._touched = Date.now();
     const touch = () => { this._touched = Date.now(); };
@@ -560,7 +563,7 @@ class TimeTreeCard extends HTMLElement {
     this._view = VIEWS.includes(c.view) ? c.view : "agenda";
     if (c.tabs) { try { const v = localStorage.getItem(`${this._storageKey}:view`); if (VIEWS.includes(v)) this._view = v; } catch (_) { /* ignore */ } }
     if (!this._month) { const n = new Date(); this._month = new Date(n.getFullYear(), n.getMonth(), 1); }
-    this._person = null;
+    this._person = this._cal = null;
     this._render();
     this._maybeFetch(true);
     this._syncWeather();
@@ -609,6 +612,8 @@ class TimeTreeCard extends HTMLElement {
   _loadHidden() {
     try { const raw = localStorage.getItem(this._storageKey); this._hidden = new Set(raw ? JSON.parse(raw) : []); }
     catch (_) { this._hidden = new Set(); }
+    // up to 1.7 cards with several calendars stored label numbers here, see _chipKey
+    if ((this._config.entities || []).length > 1) this._hidden = new Set([...this._hidden].filter((k) => k === "__none" || String(k).startsWith("n:")));
   }
   _saveHidden() { try { localStorage.setItem(this._storageKey, JSON.stringify([...this._hidden])); } catch (_) { /* ignore */ } }
 
@@ -626,7 +631,7 @@ class TimeTreeCard extends HTMLElement {
     if (this._form && this._form.dirty) return; // never throw away something typed
     const now = new Date(); const month = new Date(now.getFullYear(), now.getMonth(), 1);
     if (this._open || this._form) { this._open = this._form = null; this._render(); }
-    this._week = null; this._person = null;
+    this._week = this._person = this._cal = null;
     if (dayKey(this._month) !== dayKey(month)) this._month = month;
     this._selDay = dayKey(now);
   }
@@ -826,11 +831,35 @@ class TimeTreeCard extends HTMLElement {
 
   /* ---------- filtering ---------- */
 
+  // TimeTree numbers the labels of every calendar from 1. On a card with several
+  // calendars only the name tells which labels belong together.
+  _chipKey(label) {
+    return (this._config.entities || []).length > 1 ? `n:${String(label.name).trim().toLowerCase()}` : labelKey(label.id);
+  }
+
+  // Labels for the chip bar: of the chosen calendar, else of all of them.
+  _chipLabels() {
+    const c = this._config; const out = new Map();
+    for (const entity of this._cal ? [this._cal] : c.entities || []) {
+      for (const l of labelsOf(this._hass, [entity])) {
+        if (c.labels && c.labels.length && !c.labels.includes(labelKey(l.id))) continue;
+        const key = this._chipKey(l); if (!out.has(key)) out.set(key, { key, name: l.name, color: l.color });
+      }
+    }
+    return [...out.values()];
+  }
+
+  _entityName(id) {
+    const st = this._hass && this._hass.states[id];
+    return (st && st.attributes.friendly_name) || id;
+  }
+
   _visible(events) {
     const c = this._config;
     let out = events;
     if (c.labels && c.labels.length) out = out.filter((e) => e.label && c.labels.includes(labelKey(e.label.id)));
-    if (c.label_filter && this._hidden.size) out = out.filter((e) => !this._hidden.has(e.label ? labelKey(e.label.id) : "__none"));
+    if (c.label_filter && this._hidden.size) out = out.filter((e) => !this._hidden.has(e.label ? this._chipKey(e.label) : "__none"));
+    if (this._cal) out = out.filter((e) => e.entity === this._cal);
     if (c.person_filter && this._person) out = out.filter((e) => e.people.some((p) => p.id === this._person));
     return out;
   }
@@ -1015,15 +1044,22 @@ class TimeTreeCard extends HTMLElement {
 
     // chip bar
     let chips = "";
+    // One value at a time: a tap shows only this one, another tap shows all again.
+    const single = (attr, all, items, chosen, hint, face) => `<div class="chips" role="group">${[["", all], ...items].map(([id, name]) => {
+      const on = (chosen || "") === id;
+      return `<button class="chip single${on ? " on" : ""}" aria-pressed="${on}" data-${attr}="${esc(id)}"${id ? ` title="${esc(t(hint, name))}"` : ""}>${id ? face(name) : ""}${esc(name)}</button>`;
+    }).join("")}</div>`;
+    if (c.calendar_filter && (c.entities || []).length > 1) {
+      chips += single("cal", t("allCalendars"), c.entities.map((id) => [id, this._entityName(id)]), this._cal, "onlyCalendar", () => `<ha-icon icon="mdi:calendar-blank-outline"></ha-icon>`);
+    }
     if (c.label_filter) {
-      let labels = labelsOf(this._hass, c.entities);
-      if (c.labels && c.labels.length) labels = labels.filter((l) => c.labels.includes(labelKey(l.id)));
-      const hasUnlabeled = this._events.some((e) => !e.label);
+      const labels = this._chipLabels();
+      const hasUnlabeled = this._events.some((e) => !e.label && (!this._cal || e.entity === this._cal));
       if (labels.length) {
         const allOn = this._hidden.size === 0;
-        chips = `<div class="chips">
+        chips += `<div class="chips">
           <button class="chip all ${allOn ? "on" : ""}" data-key="__all"><span class="sw"></span>${t("allLabels")}</button>
-          ${labels.map((l) => `<button class="chip ${this._hidden.has(labelKey(l.id)) ? "off" : "on"}" style="--c:${esc(l.color)}" data-key="${esc(labelKey(l.id))}"><span class="sw"></span>${esc(l.name)}</button>`).join("")}
+          ${labels.map((l) => `<button class="chip ${this._hidden.has(l.key) ? "off" : "on"}" style="--c:${esc(l.color)}" data-key="${esc(l.key)}"><span class="sw"></span>${esc(l.name)}</button>`).join("")}
           ${hasUnlabeled && !(c.labels && c.labels.length) ? `<button class="chip ${this._hidden.has("__none") ? "off" : "on"}" style="--c:#9e9e9e" data-key="__none"><span class="sw"></span>${t("noLabel")}</button>` : ""}
         </div>`;
       }
@@ -1031,12 +1067,8 @@ class TimeTreeCard extends HTMLElement {
 
     if (c.person_filter) {
       const people = new Map();
-      for (const id of this._ttEntities()) for (const p of this._hass.states[id].attributes.people || []) if (p && p.id && p.name) people.set(p.id, p.name);
-      if (people.size > 1) {
-        const chip = (id, name, on) => `<button class="chip person${on ? " on" : ""}" aria-pressed="${on}" data-person="${esc(id)}"${id ? ` title="${esc(t("onlyPerson", name))}"` : ""}>${
-          id ? `<span class="av">${esc([...name][0].toUpperCase())}</span>` : ""}${esc(name)}</button>`;
-        chips += `<div class="chips">${chip("", t("everyone"), !this._person)}${[...people].map(([id, name]) => chip(id, name, this._person === id)).join("")}</div>`;
-      }
+      for (const id of this._ttEntities().filter((x) => !this._cal || x === this._cal)) for (const p of this._hass.states[id].attributes.people || []) if (p && p.id && p.name) people.set(p.id, p.name);
+      if (people.size > 1) chips += single("person", t("everyone"), [...people], this._person, "onlyPerson", (name) => `<span class="av">${esc([...name][0].toUpperCase())}</span>`);
     }
 
     const tabs = c.tabs
@@ -1090,7 +1122,7 @@ class TimeTreeCard extends HTMLElement {
       if (i >= 0) el = this._mainEl.querySelector(`[data-i="${i}"]`);
     } else if (old.classList.contains("refresh")) el = this._mainEl.querySelector(".refresh");
     else {
-      for (const k of ["w", "m", "view", "key", "day", "add", "person"]) {
+      for (const k of ["w", "m", "view", "key", "day", "add", "person", "cal"]) {
         if (old.dataset[k] === undefined) continue;
         el = [...this._mainEl.querySelectorAll(`[data-${k}]`)].find((x) => x.dataset[k] === old.dataset[k])
           // "Today" disappears once it was used
@@ -1224,6 +1256,11 @@ class TimeTreeCard extends HTMLElement {
     this.shadowRoot.querySelectorAll("[data-person]").forEach((el) => el.addEventListener("click", () => {
       this._person = el.dataset.person && el.dataset.person !== this._person ? el.dataset.person : null; this._render();
     }));
+    this.shadowRoot.querySelectorAll("[data-cal]").forEach((el) => el.addEventListener("click", () => {
+      this._cal = el.dataset.cal && el.dataset.cal !== this._cal ? el.dataset.cal : null;
+      this._person = null; // someone else may not be in this calendar at all
+      this._render();
+    }));
     this.shadowRoot.querySelectorAll("[data-add]").forEach((el) => {
       const add = (ev) => { ev.stopPropagation(); this._newEvent(el.dataset.add); };
       el.addEventListener("click", add);
@@ -1308,13 +1345,13 @@ class TimeTreeCard extends HTMLElement {
 
   _defaultLabel(entity) {
     const labels = this._formLabels(entity); if (!labels.length) return "";
-    let last = null; try { last = localStorage.getItem(`${this._storageKey}:label`); } catch (_) { /* ignore */ }
+    let last = null; try { last = localStorage.getItem(`${this._storageKey}:label:${entity}`); } catch (_) { /* ignore */ }
     const known = labels.find((l) => labelKey(l.id) === last);
     return labelKey((known || labels.reduce((a, b) => (Number(b.id) < Number(a.id) ? b : a))).id);
   }
 
   _newEvent(day) {
-    const entity = this._creatable()[0]; if (!entity) return;
+    const cals = this._creatable(); const entity = cals.includes(this._cal) ? this._cal : cals[0]; if (!entity) return;
     const now = new Date(); const today = dayKey(now);
     if (!day) {
       // the "+" in the header: today, or the day/week someone is looking at
@@ -1359,7 +1396,6 @@ class TimeTreeCard extends HTMLElement {
     const color = (labels.find((l) => labelKey(l.id) === f.label) || {}).color;
     const cals = this._creatable();
     const off = f.busy ? " disabled" : "";
-    const name = (id) => { const st = this._hass.states[id]; return (st && st.attributes.friendly_name) || id; };
     // Values are filled in by _wireForm: typing must not change this markup.
     return `<div class="backdrop" role="dialog" aria-modal="true" aria-labelledby="tt-h">
       <div class="sheet" style="${color ? `--c:${esc(color)}` : ""}"><div class="bar"></div><div class="inner">
@@ -1367,7 +1403,7 @@ class TimeTreeCard extends HTMLElement {
         <form class="form" novalidate>
           <input id="tt-title" class="title" type="text" maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="${t("fTitle")}" placeholder="${esc(f.mode === "new" ? t("fTitleHint") : t("fTitle"))}"${off}>
           <button type="button" class="hintbtn" id="tt-hint" hidden></button>
-          ${f.mode === "new" && cals.length > 1 ? `<label class="f">${t("calendar")}<select id="tt-cal"${off}>${cals.map((id) => `<option value="${esc(id)}">${esc(name(id))}</option>`).join("")}</select></label>` : ""}
+          ${f.mode === "new" && cals.length > 1 ? `<label class="f">${t("calendar")}<select id="tt-cal"${off}>${cals.map((id) => `<option value="${esc(id)}">${esc(this._entityName(id))}</option>`).join("")}</select></label>` : ""}
           ${labels.length ? `<div class="labels" role="radiogroup" aria-label="${t("label")}">${labels.map((l) => {
             const on = labelKey(l.id) === f.label;
             return `<button type="button" class="lb" id="tt-l${esc(labelKey(l.id)).replace(/[^\w-]/g, "_")}" role="radio" aria-checked="${on}" data-label="${esc(labelKey(l.id))}" style="--c:${esc(l.color)};--ct:${textOn(l.color)}"${off}><span class="sw"></span>${esc(l.name)}</button>`;
@@ -1482,7 +1518,7 @@ class TimeTreeCard extends HTMLElement {
       if (!Object.keys(changed).length) { this._closeDialog(); return; }
       call = ["timetree", "update_event", { uid: f.uid, ...changed }];
     }
-    if (f.mode === "new" && f.labelPicked) { try { localStorage.setItem(`${this._storageKey}:label`, f.label); } catch (_) { /* ignore */ } }
+    if (f.mode === "new" && f.labelPicked) { try { localStorage.setItem(`${this._storageKey}:label:${f.entity}`, f.label); } catch (_) { /* ignore */ } }
     await this._send(call, "saved");
   }
 
@@ -1587,6 +1623,7 @@ class TimeTreeCardEditor extends HTMLElement {
     }
     schema.push({ type: "grid", name: "", schema: [
       { name: "label_filter", selector: { boolean: {} } },
+      { name: "calendar_filter", selector: { boolean: {} } },
       { name: "person_filter", selector: { boolean: {} } },
       { name: "show_add", selector: { boolean: {} } },
       { name: "show_label", selector: { boolean: {} } },
@@ -1613,7 +1650,7 @@ class TimeTreeCardEditor extends HTMLElement {
       show_all_day: "Ganztägige anzeigen", show_location: "Ort anzeigen", show_description: "Beschreibung anzeigen",
       relative_days: "Heute / Morgen", compact: "Kompakt", empty_text: "Text wenn keine Termine",
       view: "Ansicht", tabs: "Reiter zum Umschalten", show_comments: "Kommentare im Detail", show_sync: "Aktualisiert-Anzeige & Knopf",
-      show_add: "Termine anlegen & bearbeiten", person_filter: "Personen-Filter auf der Karte", weather_entity: "Wetter neben den Tagen", auto_return: "Zurück zu heute nach (0 = nie)",
+      show_add: "Termine anlegen & bearbeiten", calendar_filter: "Kalender-Filter auf der Karte", person_filter: "Personen-Filter auf der Karte", weather_entity: "Wetter neben den Tagen", auto_return: "Zurück zu heute nach (0 = nie)",
     } : {
       entities: "Calendars", title: "Title", icon: "Icon", days: "Range", max_events: "Max. events", layout: "Layout",
       tap_action: "On tap", accent_color: "Accent colour (e.g. #2ecc84)", labels: "Only show these labels",
@@ -1621,7 +1658,7 @@ class TimeTreeCardEditor extends HTMLElement {
       show_all_day: "Show all-day events", show_location: "Show location", show_description: "Show description",
       relative_days: "Today / Tomorrow", compact: "Compact", empty_text: "Text when empty",
       view: "View", tabs: "Tabs to switch views", show_comments: "Comments in details", show_sync: "Last update & refresh button",
-      show_add: "Create & edit events", person_filter: "Person filter on the card", weather_entity: "Weather next to the days", auto_return: "Back to today after (0 = never)",
+      show_add: "Create & edit events", calendar_filter: "Calendar filter on the card", person_filter: "Person filter on the card", weather_entity: "Weather next to the days", auto_return: "Back to today after (0 = never)",
     };
     return map[schema.name] || schema.name;
   }

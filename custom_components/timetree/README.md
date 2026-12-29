@@ -141,7 +141,7 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 - **Your TimeTree labels** — colours and names come straight from TimeTree. Show them on each event, filter the card to selected labels in the editor, or switch on the **chip bar** so anyone can toggle labels right on the card (remembered per device).
 - **Four views** — *Agenda* (the next days), *Today & tomorrow* (two columns on wide cards, past events dimmed), *Week* (Monday–Sunday with coloured bars, multi-day events run across the days, buttons to change the week; ideal for a wall tablet) and *Month* (grid with navigation; tap a day to see its events). Switch on **tabs** and everyone can change the view right on the card; the choice is remembered per device.
 - **Create and edit events** — tap **+** or a free spot in the week. Type the way you talk (*Dentist Friday 9:15*) and take the suggested day and time with one tap; labels are one tap as well. Events that do not repeat can be changed and deleted from their detail sheet. Needs *Create and edit events* in the integration's options (see [below](#creating-and-editing-events)). Creating works with any calendar that supports it.
-- **Made for the wall** — add a `weather_entity` to see the forecast next to the days, `person_filter` to show one family member's events, and `auto_return` so the card goes back to today when nobody touches it.
+- **Made for the wall** — add a `weather_entity` to see the forecast next to the days, `calendar_filter` and `person_filter` to show one calendar or one family member's events (they work together with the label chips), and `auto_return` so the card goes back to today when nobody touches it.
 - **Event details** — tapping an event opens a clean detail sheet: date, time and duration, location (opens in Maps), label, notes with clickable links, calendar, the event's **TimeTree comments** and a hint when the event has photos. No entity history graphs.
 - **Localised** — German and English, date/time formats follow your Home Assistant locale.
 
@@ -166,6 +166,7 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 | `show_comments` | `true` | Load TimeTree comments in the detail sheet |
 | `show_add` | `true` | **+** button, tap on a free day and *Edit* – only if the calendar allows changes |
 | `weather_entity` | — | A `weather.*` entity with a daily forecast, shown next to the days |
+| `calendar_filter` | `false` | Chips to show one calendar only, for cards with several calendars; the label chips then show that calendar's labels |
 | `person_filter` | `false` | Chips to show one person's events only (TimeTree calendars) |
 | `auto_return` | `0` | Minutes without a touch until the card returns to the current week or month; `0` = never |
 | `show_sync` | `true` | *Updated 3 min ago* and a refresh button in the header (TimeTree calendars) |
@@ -340,7 +341,7 @@ Mit der Aktion `timetree.get_event_details` holen Automationen einen Termin samt
 
 **Termine anlegen:** Unter **Konfigurieren** „Termine anlegen und bearbeiten“ einschalten. Danach auf der Karte **+** oder einen freien Tag antippen, z. B. „Fußball morgen 17:30“ eintippen, Vorschlag übernehmen, Label wählen, speichern. Ändern und Löschen geht im Termin (Serientermine nur in der TimeTree-App). Änderungen sehen alle Mitglieder des Kalenders. Für Automationen gibt es `timetree.create_event`, `timetree.update_event` und `timetree.delete_event`.
 
-**Fürs Wandtablet:** Wetter neben den Tagen (`weather_entity`), Personen-Filter (`person_filter`) und automatische Rückkehr zu heute (`auto_return`).
+**Fürs Wandtablet:** Wetter neben den Tagen (`weather_entity`), Kalender- und Personen-Filter (`calendar_filter`, `person_filter`) und automatische Rückkehr zu heute (`auto_return`).
 
 **Karte:** Die mitgelieferte Karte *TimeTree Agenda* erscheint nach dem Neustart automatisch in der Kartenauswahl – mit den Ansichten Agenda, Heute & Morgen, Woche (Montag bis Sonntag mit farbigen Balken) und Monat (optional per Reiter umschaltbar), Label-Filter und Detail-Dialog mit Kommentaren. Hell/dunkel, Handy, Tablet und Desktop.
 
