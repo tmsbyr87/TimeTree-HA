@@ -45,9 +45,13 @@
         "title": "TimeTree-Optionen",
         "data": {
           "calendars": "Kalender",
-          "scan_interval": "Abfrage-Intervall (Minuten)"
+          "scan_interval": "Abfrage-Intervall (Minuten)",
+          "allow_changes": "Termine anlegen und bearbeiten"
         },
-        "description": "Welche Kalender synchronisiert werden und wie oft TimeTree nach Änderungen gefragt wird. Abgewählte Kalender werden samt Entitäten aus Home Assistant entfernt."
+        "description": "Welche Kalender synchronisiert werden und wie oft TimeTree nach Änderungen gefragt wird. Abgewählte Kalender werden samt Entitäten aus Home Assistant entfernt.",
+        "data_description": {
+          "allow_changes": "Alle, die den Kalender in Home Assistant steuern dürfen, können Termine anlegen, ändern und löschen. Änderungen werden in TimeTree gespeichert und sind für alle Mitglieder des Kalenders sichtbar."
+        }
       }
     },
     "error": {
@@ -87,6 +91,108 @@
           "description": "Die uid des Termins (z. B. aus einem Kalender-Auslöser oder dem Ereignis timetree_reminder). Leer lassen für den nächsten Termin."
         }
       }
+    },
+    "create_event": {
+      "name": "Termin anlegen",
+      "description": "Legt einen Termin in einem TimeTree-Kalender an, auf Wunsch mit Label. Muss in den Optionen der Integration erlaubt sein.",
+      "fields": {
+        "entity_id": {
+          "name": "Kalender",
+          "description": "Eine TimeTree-Kalender-Entität."
+        },
+        "summary": {
+          "name": "Titel",
+          "description": "Titel des Termins."
+        },
+        "start_date_time": {
+          "name": "Beginn (Zeit)",
+          "description": "Beginn eines Termins mit Uhrzeit."
+        },
+        "end_date_time": {
+          "name": "Ende (Zeit)",
+          "description": "Ende eines Termins mit Uhrzeit."
+        },
+        "start_date": {
+          "name": "Beginn (Tag)",
+          "description": "Erster Tag eines ganztägigen Termins."
+        },
+        "end_date": {
+          "name": "Ende (Tag)",
+          "description": "Tag nach dem letzten Tag eines ganztägigen Termins."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Name oder ID eines TimeTree-Labels."
+        },
+        "location": {
+          "name": "Ort",
+          "description": "Wo der Termin stattfindet."
+        },
+        "description": {
+          "name": "Notiz",
+          "description": "Zusätzlicher Text."
+        }
+      }
+    },
+    "update_event": {
+      "name": "Termin ändern",
+      "description": "Ändert einen Termin, der sich nicht wiederholt. Weggelassene Felder bleiben, wie sie sind.",
+      "fields": {
+        "entity_id": {
+          "name": "Kalender",
+          "description": "Eine TimeTree-Kalender-Entität."
+        },
+        "uid": {
+          "name": "Termin-ID",
+          "description": "Die uid des Termins, z. B. aus einem Kalender-Auslöser oder dem Ereignis timetree_reminder."
+        },
+        "summary": {
+          "name": "Titel",
+          "description": "Titel des Termins."
+        },
+        "start_date_time": {
+          "name": "Beginn (Zeit)",
+          "description": "Beginn eines Termins mit Uhrzeit."
+        },
+        "end_date_time": {
+          "name": "Ende (Zeit)",
+          "description": "Ende eines Termins mit Uhrzeit."
+        },
+        "start_date": {
+          "name": "Beginn (Tag)",
+          "description": "Erster Tag eines ganztägigen Termins."
+        },
+        "end_date": {
+          "name": "Ende (Tag)",
+          "description": "Tag nach dem letzten Tag eines ganztägigen Termins."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Name oder ID eines TimeTree-Labels."
+        },
+        "location": {
+          "name": "Ort",
+          "description": "Wo der Termin stattfindet."
+        },
+        "description": {
+          "name": "Notiz",
+          "description": "Zusätzlicher Text."
+        }
+      }
+    },
+    "delete_event": {
+      "name": "Termin löschen",
+      "description": "Löscht einen Termin, der sich nicht wiederholt, für alle Mitglieder des Kalenders.",
+      "fields": {
+        "entity_id": {
+          "name": "Kalender",
+          "description": "Eine TimeTree-Kalender-Entität."
+        },
+        "uid": {
+          "name": "Termin-ID",
+          "description": "Die uid des Termins, z. B. aus einem Kalender-Auslöser oder dem Ereignis timetree_reminder."
+        }
+      }
     }
   },
   "exceptions": {
@@ -101,6 +207,30 @@
     },
     "unavailable": {
       "message": "TimeTree ist gerade nicht erreichbar."
+    },
+    "changes_disabled": {
+      "message": "Das Anlegen und Bearbeiten von Terminen ist ausgeschaltet. Einschalten unter Einstellungen → Geräte & Dienste → TimeTree → Konfigurieren."
+    },
+    "title_missing": {
+      "message": "Bitte einen Titel eingeben."
+    },
+    "invalid_times": {
+      "message": "Bitte Beginn und Ende prüfen: Beide werden gebraucht, und das Ende darf nicht vor dem Beginn liegen."
+    },
+    "unknown_label": {
+      "message": "Dieses Label gibt es im Kalender nicht."
+    },
+    "recurring_event": {
+      "message": "Serientermine lassen sich nur in der TimeTree-App ändern."
+    },
+    "event_gone": {
+      "message": "Diesen Termin gibt es in TimeTree nicht mehr."
+    },
+    "write_rejected": {
+      "message": "TimeTree hat die Änderung nicht angenommen. Es wurde nichts gespeichert."
+    },
+    "write_uncertain": {
+      "message": "TimeTree hat die Änderung nicht bestätigt. Bitte erst im Kalender nachsehen, ob sie gespeichert wurde, und dann erneut versuchen."
     }
   }
 }

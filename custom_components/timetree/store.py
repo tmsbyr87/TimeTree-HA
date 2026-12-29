@@ -16,6 +16,8 @@ from ical.timeline import Timeline
 
 from .api import TimeTreeLabel
 from .event import is_deleted, to_ical_event
+from .people import attendee_keys
+from .write import is_recurring
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -35,6 +37,7 @@ class EventStore:
         # event loop, and the entity's ``event`` property only reads this list.
         self._window: list[Event] = []
         self._labels: dict[int, TimeTreeLabel] = {}
+        self._people: dict[str, str] = {}
 
     @property
     def labels(self) -> dict[int, TimeTreeLabel]:
@@ -44,6 +47,34 @@ class EventStore:
     def set_labels(self, labels: dict[int, TimeTreeLabel]) -> None:
         """Replace the known labels (does not invalidate the event window)."""
         self._labels = dict(labels)
+
+    @property
+    def people(self) -> dict[str, str]:
+        """Active members of the calendar, ``{key: name}``."""
+        return self._people
+
+    def set_people(self, people: dict[str, str]) -> None:
+        self._people = dict(people)
+
+    def people_of(self, uid: str) -> list[dict[str, str]]:
+        """Known people taking part in an event."""
+        keys = attendee_keys(self._raw.get(uid) or {})
+        return [{"id": k, "name": self._people[k]} for k in keys if k in self._people]
+
+    def is_recurring(self, uid: str) -> bool:
+        """Whether an event belongs to a series."""
+        return is_recurring(self._raw.get(uid) or {})
+
+    def put(self, raw: dict[str, Any]) -> None:
+        """Take over one event that was just saved; the sync cursor stays."""
+        if self._cursor is not None:
+            self.merge([raw], self._cursor)
+
+    def discard(self, uid: str) -> None:
+        """Forget one event that was just deleted."""
+        if self._raw.pop(uid, None) is not None:
+            self._calendar = None
+            self._timelines.clear()
 
     def label_id_of(self, uid: str) -> int | None:
         """Return the raw TimeTree label id attached to an event uid."""

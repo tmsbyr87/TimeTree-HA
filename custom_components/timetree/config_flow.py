@@ -16,6 +16,7 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers.selector import (
+    BooleanSelector,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -39,6 +40,7 @@ from .api import (
     TimeTreeSessionExpired,
 )
 from .const import (
+    CONF_ALLOW_CHANGES,
     CONF_CALENDAR_NAMES,
     CONF_CALENDARS,
     CONF_EMAIL,
@@ -295,6 +297,9 @@ class TimeTreeOptionsFlow(OptionsFlow):
             {
                 vol.Required(CONF_CALENDARS, default=current_calendars): _calendar_selector(names),
                 vol.Required(CONF_SCAN_INTERVAL, default=current_interval): _scan_interval_selector(),
+                vol.Required(
+                    CONF_ALLOW_CHANGES, default=entry.options.get(CONF_ALLOW_CHANGES, False)
+                ): BooleanSelector(),
             }
         )
         return self.async_show_form(step_id="init", data_schema=schema, errors=errors)

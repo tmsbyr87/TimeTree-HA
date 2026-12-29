@@ -26,6 +26,7 @@ from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 
 from .const import CARD_FILENAME, CARD_URL_BASE, DOMAIN, STATIC_URL_BASE
+from .actions import async_register_actions
 from .api import TimeTreeBusy, TimeTreeError
 from .comments import UID_RE
 from .coordinator import TimeTreeAccount, TimeTreeCoordinator, coordinator_for_entity
@@ -150,6 +151,7 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
         schema=SERVICE_EVENT_DETAILS_SCHEMA,
         supports_response=SupportsResponse.ONLY,
     )
+    async_register_actions(hass)
     return True
 
 

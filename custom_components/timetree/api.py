@@ -12,7 +12,8 @@ import re
 import uuid
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import quote
+from html import unescape
+from urllib.parse import quote, urljoin, urlsplit
 
 import aiohttp
 
@@ -20,11 +21,14 @@ from .const import (
     API_BASE_URL,
     API_V2_BASE_URL,
     API_ERROR_CALENDAR_NOT_FOUND,
+    API_ERROR_CSRF_REJECTED,
     API_ERROR_INVALID_CREDENTIALS,
     API_ERROR_RATE_LIMITED,
+    API_ERROR_RECORD_NOT_FOUND,
     API_ERROR_SESSION_REJECTED,
     API_USER_AGENT,
     SESSION_COOKIE,
+    WEB_APP_URL,
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -58,6 +62,25 @@ class TimeTreeSessionExpired(TimeTreeError):
 
 class TimeTreeBusy(TimeTreeError):
     """An on-demand request was refused locally to protect the TimeTree account."""
+
+
+class TimeTreeWriteRejected(TimeTreeError):
+    """TimeTree refused to save a change. Nothing was changed."""
+
+
+class TimeTreeEventNotFound(TimeTreeWriteRejected):
+    """The event to change does not exist (any more)."""
+
+
+class TimeTreeWriteUncertain(TimeTreeError):
+    """The answer to a change got lost: it may or may not have been saved.
+
+    Never repeat the request automatically – that could create the event twice.
+    """
+
+
+class _CsrfRejected(TimeTreeError):
+    """The page token is missing or outdated; nothing was changed."""
 
 
 class TimeTreeApiChanged(TimeTreeError):
@@ -124,6 +147,8 @@ class TimeTreeClient:
     ) -> None:
         self._session = session
         self._session_id = session_id
+        # (session it belongs to, token)
+        self._csrf: tuple[str, str] | None = None
 
     @property
     def session_id(self) -> str | None:
@@ -279,6 +304,107 @@ class TimeTreeClient:
         users = data.get("calendar_users") if isinstance(data, dict) else None
         return [u for u in users if isinstance(u, dict)] if isinstance(users, list) else []
 
+    async def async_get_virtual_members(self, calendar_id: int) -> list[dict[str, Any]]:
+        """Raw list of members without an account (children, pets …)."""
+        data = await self._get_json(f"/calendars/{calendar_id}/virtual_users")
+        users = data.get("calendar_virtual_users") if isinstance(data, dict) else None
+        return [u for u in users if isinstance(u, dict)] if isinstance(users, list) else []
+
+    # ---- writing ----
+
+    async def _async_csrf_token(self) -> str:
+        """Token that authorises write requests, read from the web app's page."""
+        if self._session_id is None:
+            raise TimeTreeSessionExpired("No session available")
+        if self._csrf and self._csrf[0] == self._session_id:
+            return self._csrf[1]
+        session_id = self._session_id
+        url = WEB_APP_URL
+        host = urlsplit(url).netloc
+        headers = {"Cookie": f"{SESSION_COOKIE}={session_id}"}
+        try:
+            for _ in range(4):
+                # Redirects are followed by hand: the cookie never leaves the host.
+                async with self._session.get(
+                    url, headers=headers, timeout=_TIMEOUT, allow_redirects=False
+                ) as resp:
+                    if resp.status in (301, 302, 303, 307, 308):
+                        target = urlsplit(urljoin(url, resp.headers.get("Location", "")))
+                        if target.scheme != "https" or target.netloc != host:
+                            break
+                        url = target.geturl()
+                        continue
+                    if resp.status != 200:
+                        raise TimeTreeConnectionError(f"HTTP {resp.status} for the web app")
+                    match = _CSRF_RE.search(await resp.text())
+                    if match:
+                        self._csrf = (session_id, unescape(match.group(1)))
+                        return self._csrf[1]
+                    break
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise TimeTreeConnectionError(str(err) or type(err).__name__) from err
+        raise TimeTreeApiChanged("web app: no csrf token found")
+
+    async def _write(self, method: str, path: str, payload: dict[str, Any] | None) -> Any:
+        """Send one change. Repeats only what TimeTree has verifiably not executed."""
+        for attempt in (1, 2):
+            token = await self._async_csrf_token()
+            try:
+                return await self._write_once(method, path, payload, token)
+            except _CsrfRejected as err:
+                self._csrf = None
+                if attempt == 2:
+                    raise TimeTreeWriteRejected("page token not accepted") from err
+        raise AssertionError("unreachable")  # pragma: no cover
+
+    async def _write_once(
+        self, method: str, path: str, payload: dict[str, Any] | None, token: str
+    ) -> Any:
+        try:
+            async with self._session.request(
+                method,
+                f"{API_BASE_URL}{path}",
+                json=payload,
+                headers={**self._auth_headers(), "X-CSRF-Token": token},
+                timeout=_TIMEOUT,
+                allow_redirects=False,
+            ) as resp:
+                if 200 <= resp.status < 300:
+                    try:
+                        return await resp.json(content_type=None)
+                    except ValueError:
+                        return None  # saved, but nothing readable in the answer
+                code = await _extract_error_code(resp)
+                status = resp.status
+        except aiohttp.ClientConnectorError as err:
+            raise TimeTreeConnectionError(str(err)) from err  # never reached TimeTree
+        except (aiohttp.ClientError, TimeoutError) as err:
+            raise TimeTreeWriteUncertain(type(err).__name__) from err
+        if status >= 500:
+            raise TimeTreeWriteUncertain(f"HTTP {status}")
+        if code == API_ERROR_CSRF_REJECTED:
+            raise _CsrfRejected(f"HTTP {status}")
+        if status == 401 or code == API_ERROR_SESSION_REJECTED:
+            raise TimeTreeSessionExpired(f"HTTP {status} code {code}")
+        if code == API_ERROR_RECORD_NOT_FOUND:
+            raise TimeTreeEventNotFound(f"HTTP {status} code {code}")
+        raise TimeTreeWriteRejected(f"HTTP {status} code {code}")
+
+    async def async_create_event(self, calendar_id: int, payload: dict[str, Any]) -> dict[str, Any] | None:
+        """Create an event; returns it as stored by TimeTree (None if unreadable)."""
+        return _event_of(await self._write("POST", f"/calendar/{calendar_id}/event", payload))
+
+    async def async_update_event(
+        self, calendar_id: int, event_uuid: str, payload: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """Change the given fields of an event."""
+        path = f"/calendar/{calendar_id}/event/{quote(event_uuid, safe='')}"
+        return _event_of(await self._write("PUT", path, payload))
+
+    async def async_delete_event(self, calendar_id: int, event_uuid: str) -> None:
+        """Delete an event."""
+        await self._write("DELETE", f"/calendar/{calendar_id}/event/{quote(event_uuid, safe='')}", None)
+
     async def async_sync_events(self, calendar_id: int, since: int | None) -> SyncResult:
         """Fetch one page of the event sync feed.
 
@@ -315,6 +441,14 @@ class TimeTreeClient:
             cursor = page.since
             guard += 1
         return SyncResult(events=events, since=cursor, has_more=False)
+
+
+_CSRF_RE = re.compile(r"""<meta\s+name=["']csrf-token["']\s+content=["']([^"']+)["']""", re.IGNORECASE)
+
+
+def _event_of(data: Any) -> dict[str, Any] | None:
+    event = data.get("event") if isinstance(data, dict) else None
+    return event if isinstance(event, dict) and event.get("uuid") else None
 
 
 async def _extract_error_code(resp: aiohttp.ClientResponse) -> int | None:

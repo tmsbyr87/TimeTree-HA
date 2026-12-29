@@ -12,6 +12,8 @@ CARD_FILENAME = "timetree-card.js"
 
 API_BASE_URL = "https://timetreeapp.com/api/v1"
 API_V2_BASE_URL = "https://timetreeapp.com/api/v2"
+# Any signed-in page of the web app carries the token that write requests need.
+WEB_APP_URL = "https://timetreeapp.com/signin"
 API_USER_AGENT = "web/2.1.0/en"
 SESSION_COOKIE = "_session_id"
 
@@ -27,6 +29,8 @@ CONF_CALENDAR_NAME = "calendar_name"
 CONF_CALENDAR_NAMES = "calendar_names"
 CONF_CALENDARS = "calendars"
 CONF_SCAN_INTERVAL = "scan_interval"
+# Creating, changing and deleting events is opt-in.
+CONF_ALLOW_CHANGES = "allow_changes"
 
 # Fired on the event bus when a TimeTree alert ("remind me 15 min before")
 # becomes due. See blueprints/timetree_reminder.yaml.
@@ -46,5 +50,7 @@ EVENT_CATEGORY_MEMO = 2
 API_ERROR_INVALID_CREDENTIALS = -702
 API_ERROR_RATE_LIMITED = -495
 # … and in answers to other requests, which TimeTree sends with HTTP 400
+API_ERROR_CSRF_REJECTED = -1
+API_ERROR_RECORD_NOT_FOUND = -403
 API_ERROR_SESSION_REJECTED = -493  # session missing, expired or signed out
 API_ERROR_CALENDAR_NOT_FOUND = -425  # unknown calendar or no access (any more)

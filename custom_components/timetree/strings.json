@@ -45,9 +45,13 @@
         "title": "TimeTree options",
         "data": {
           "calendars": "Calendars",
-          "scan_interval": "Refresh interval (minutes)"
+          "scan_interval": "Refresh interval (minutes)",
+          "allow_changes": "Create and edit events"
         },
-        "description": "Calendars to sync and how often TimeTree is asked for changes. Deselected calendars are removed from Home Assistant together with their entities."
+        "description": "Calendars to sync and how often TimeTree is asked for changes. Deselected calendars are removed from Home Assistant together with their entities.",
+        "data_description": {
+          "allow_changes": "Lets everyone who may control the calendar in Home Assistant create, change and delete events. Changes are saved in TimeTree and visible to all members of the calendar."
+        }
       }
     },
     "error": {
@@ -87,6 +91,108 @@
           "description": "The event's uid (e.g. from a calendar trigger or the timetree_reminder event). Leave empty for the next event."
         }
       }
+    },
+    "create_event": {
+      "name": "Create event",
+      "description": "Creates an event in a TimeTree calendar, optionally with a label. Must be allowed in the integration's options.",
+      "fields": {
+        "entity_id": {
+          "name": "Calendar",
+          "description": "A TimeTree calendar entity."
+        },
+        "summary": {
+          "name": "Title",
+          "description": "Title of the event."
+        },
+        "start_date_time": {
+          "name": "Start time",
+          "description": "Start of a timed event."
+        },
+        "end_date_time": {
+          "name": "End time",
+          "description": "End of a timed event."
+        },
+        "start_date": {
+          "name": "Start date",
+          "description": "First day of an all-day event."
+        },
+        "end_date": {
+          "name": "End date",
+          "description": "Day after the last day of an all-day event."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Name or id of a TimeTree label."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Where the event takes place."
+        },
+        "description": {
+          "name": "Note",
+          "description": "Additional text."
+        }
+      }
+    },
+    "update_event": {
+      "name": "Update event",
+      "description": "Changes an event that does not repeat. Fields you leave out stay as they are.",
+      "fields": {
+        "entity_id": {
+          "name": "Calendar",
+          "description": "A TimeTree calendar entity."
+        },
+        "uid": {
+          "name": "Event id",
+          "description": "The event's uid, e.g. from a calendar trigger or the timetree_reminder event."
+        },
+        "summary": {
+          "name": "Title",
+          "description": "Title of the event."
+        },
+        "start_date_time": {
+          "name": "Start time",
+          "description": "Start of a timed event."
+        },
+        "end_date_time": {
+          "name": "End time",
+          "description": "End of a timed event."
+        },
+        "start_date": {
+          "name": "Start date",
+          "description": "First day of an all-day event."
+        },
+        "end_date": {
+          "name": "End date",
+          "description": "Day after the last day of an all-day event."
+        },
+        "label": {
+          "name": "Label",
+          "description": "Name or id of a TimeTree label."
+        },
+        "location": {
+          "name": "Location",
+          "description": "Where the event takes place."
+        },
+        "description": {
+          "name": "Note",
+          "description": "Additional text."
+        }
+      }
+    },
+    "delete_event": {
+      "name": "Delete event",
+      "description": "Deletes an event that does not repeat, for all members of the calendar.",
+      "fields": {
+        "entity_id": {
+          "name": "Calendar",
+          "description": "A TimeTree calendar entity."
+        },
+        "uid": {
+          "name": "Event id",
+          "description": "The event's uid, e.g. from a calendar trigger or the timetree_reminder event."
+        }
+      }
     }
   },
   "exceptions": {
@@ -101,6 +207,30 @@
     },
     "unavailable": {
       "message": "TimeTree is not reachable right now."
+    },
+    "changes_disabled": {
+      "message": "Creating and editing events is switched off. Switch it on under Settings → Devices & services → TimeTree → Configure."
+    },
+    "title_missing": {
+      "message": "Please enter a title."
+    },
+    "invalid_times": {
+      "message": "Please check start and end: both are needed, and the end must not be before the start."
+    },
+    "unknown_label": {
+      "message": "This calendar has no such label."
+    },
+    "recurring_event": {
+      "message": "Recurring events can only be changed in the TimeTree app."
+    },
+    "event_gone": {
+      "message": "This event no longer exists in TimeTree."
+    },
+    "write_rejected": {
+      "message": "TimeTree did not accept the change. Nothing was saved."
+    },
+    "write_uncertain": {
+      "message": "TimeTree did not confirm the change. Please check in the calendar whether it was saved before you try again."
     }
   }
 }

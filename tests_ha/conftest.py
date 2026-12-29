@@ -109,6 +109,31 @@ class FakeClient:
             {"id": "h1", "type": 3, "author_id": 901, "attachment": {"content": "history"}},
         ]
 
+    # ---- writing ----
+    writes: list[tuple] = []
+    write_error: Exception | None = None
+
+    async def async_get_virtual_members(self, calendar_id: int) -> list[dict]:
+        return [{"id": 5, "name": "Max"}]
+
+    async def _write(self, *call) -> None:
+        if self._session_id != FakeClient.valid_session:
+            raise TimeTreeSessionExpired("expired")
+        FakeClient.writes.append(call)
+        if FakeClient.write_error is not None:
+            raise FakeClient.write_error
+
+    async def async_create_event(self, calendar_id: int, payload: dict) -> dict:
+        await self._write("create", calendar_id, payload)
+        return {**payload, "uuid": "new-1", "type": 0, "attendees": [901]}
+
+    async def async_update_event(self, calendar_id: int, uid: str, payload: dict) -> dict:
+        await self._write("update", calendar_id, uid, payload)
+        return {**_event(uid, "Event"), **payload}
+
+    async def async_delete_event(self, calendar_id: int, uid: str) -> None:
+        await self._write("delete", calendar_id, uid)
+
     async def async_get_labels(self, calendar_id: int) -> dict:
         return dict(FakeClient.labels)
 
@@ -124,6 +149,8 @@ def fake_client():
     FakeClient.activity_calls = 0
     FakeClient.activity_error = None
     FakeClient.sync_calls = []
+    FakeClient.writes = []
+    FakeClient.write_error = None
     with (
         patch("custom_components.timetree.coordinator.TimeTreeClient", FakeClient),
         patch("custom_components.timetree.config_flow.TimeTreeClient", FakeClient),

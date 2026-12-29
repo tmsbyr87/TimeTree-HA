@@ -32,6 +32,7 @@ from .api import (
     TimeTreeSessionExpired,
 )
 from .const import (
+    CONF_ALLOW_CHANGES,
     CONF_EMAIL,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL,
@@ -42,6 +43,7 @@ from .const import (
 )
 from .comments import comments_from_activities, member_names
 from .insights import describe, due_reminders
+from .people import people_of_calendar
 from .store import EventStore
 
 _LOGGER = logging.getLogger(__name__)
@@ -255,6 +257,8 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         self.calendar_name = calendar_name
         self.store = EventStore()
         self._full_sync_due = False
+        self._people_at: datetime | None = None
+        self.changes_allowed: bool = bool(entry.options.get(CONF_ALLOW_CHANGES, False))
         self.api_change_streak = 0
         self.last_error_kind: str | None = None
         # Reminders due before setup are not replayed after a restart.
@@ -356,6 +360,68 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         result = {"comments": comments_from_activities(activities, self._members)}
         self._cache_put(uid, now, result)
         return result
+
+    # ---- changes ----
+
+    async def async_create_event(self, payload: dict) -> str | None:
+        """Create an event in TimeTree and show it right away."""
+        self._account.spend_budget()
+        raw = await self._async_with_session(
+            lambda: self._client.async_create_event(self._calendar_id, payload)
+        )
+        await self._async_show_change(raw)
+        return str(raw["uuid"]) if raw else None
+
+    async def async_update_event(self, uid: str, payload: dict) -> None:
+        """Change an event in TimeTree and show the result right away."""
+        self._account.spend_budget()
+        raw = await self._async_with_session(
+            lambda: self._client.async_update_event(self._calendar_id, uid, payload)
+        )
+        await self._async_show_change(raw)
+
+    async def async_delete_event(self, uid: str) -> None:
+        """Delete an event in TimeTree and hide it right away."""
+        self._account.spend_budget()
+        await self._async_with_session(
+            lambda: self._client.async_delete_event(self._calendar_id, uid)
+        )
+        self.store.discard(uid)
+        await self._async_show_change(None)
+
+    async def _async_show_change(self, raw: dict | None) -> None:
+        """Show a saved change now; the sync that follows makes it authoritative."""
+        # Only a complete event may replace the known one.
+        if raw and "start_at" in raw and "end_at" in raw:
+            self.store.put(raw)
+        await self._async_build_window()
+        self.async_update_listeners()
+        self.config_entry.async_create_background_task(
+            self.hass, self.async_request_refresh(), f"{DOMAIN}_sync_after_change"
+        )
+
+    async def _async_build_window(self) -> None:
+        """Expand the occurrences around now (CPU-bound, off the event loop)."""
+        now = dt_util.now()
+        await self.hass.async_add_executor_job(
+            self.store.build_window, now.tzinfo, now - WINDOW_PAST, now + WINDOW_FUTURE
+        )
+
+    async def _async_refresh_people(self) -> None:
+        """Names of the calendar's members, at most once per hour; never fatal."""
+        now = dt_util.utcnow()
+        if self._people_at and now - self._people_at < MEMBER_CACHE:
+            return
+        self._people_at = now
+        try:
+            members = await self._client.async_get_members(self._calendar_id)
+            virtual = await self._client.async_get_virtual_members(self._calendar_id)
+        except (TimeTreeSessionExpired, TimeTreeConnectionError) as err:
+            _LOGGER.debug("Keeping previous TimeTree members: %s", err)
+            return
+        self._hint("member_keys", members)
+        self._hint("virtual_member_keys", virtual)
+        self.store.set_people(people_of_calendar(members, virtual))
 
     def async_tick(self, now: datetime) -> None:
         """Fire reminders that became due since the last tick, then refresh listeners."""
@@ -467,12 +533,10 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
                 self.store.set_labels(await self._client.async_get_labels(self._calendar_id))
             except (TimeTreeSessionExpired, TimeTreeConnectionError) as err:
                 _LOGGER.debug("Keeping previous TimeTree labels: %s", err)
+            await self._async_refresh_people()
             # Recurrence expansion is CPU-bound and ``ical`` timelines are
             # lazy, so materialise the window here, off the event loop.
-            now = dt_util.now()
-            await self.hass.async_add_executor_job(
-                self.store.build_window, now.tzinfo, now - WINDOW_PAST, now + WINDOW_FUTURE
-            )
+            await self._async_build_window()
             if _LOGGER.isEnabledFor(logging.DEBUG):
                 _LOGGER.debug("TimeTree events with media (sample): %s", self.store.uids_with_media())
             _LOGGER.debug(

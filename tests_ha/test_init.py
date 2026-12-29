@@ -143,7 +143,7 @@ async def test_options_deselect_removes_calendar(hass: HomeAssistant, fake_clien
     await hass.async_block_till_done()
 
     assert entry.state is ConfigEntryState.LOADED
-    assert entry.options == {"calendars": ["42"], "scan_interval": 30}
+    assert entry.options == {"calendars": ["42"], "scan_interval": 30, "allow_changes": False}
     assert set(_timetree_entities(hass)) == {"timetree_42"}
     devices = dr.async_entries_for_config_entry(dr.async_get(hass), entry.entry_id)
     assert [d.name for d in devices] == ["Family"]

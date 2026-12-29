@@ -1,0 +1,249 @@
+"""Creating, changing and deleting TimeTree events from Home Assistant.
+
+Used by the calendar entity (Home Assistant's own calendar dialog and
+``calendar.create_event``) and by the ``timetree.*`` actions, which know
+TimeTree's labels and serve the dashboard card.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Awaitable
+from datetime import date, datetime
+from typing import Any
+
+import voluptuous as vol
+
+from homeassistant.auth.permissions.const import POLICY_CONTROL
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
+from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+    UnknownUser,
+)
+from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .api import (
+    TimeTreeBusy,
+    TimeTreeError,
+    TimeTreeEventNotFound,
+    TimeTreeWriteRejected,
+    TimeTreeWriteUncertain,
+)
+from .comments import UID_RE
+from .const import DOMAIN
+from .coordinator import TimeTreeCoordinator, coordinator_for_entity
+from .write import InvalidEvent, create_payload, update_payload
+
+_LOGGER = logging.getLogger(__name__)
+
+SERVICE_CREATE = "create_event"
+SERVICE_UPDATE = "update_event"
+SERVICE_DELETE = "delete_event"
+
+_TIMES = {
+    vol.Optional("start_date_time"): cv.datetime,
+    vol.Optional("end_date_time"): cv.datetime,
+    vol.Optional("start_date"): cv.date,
+    vol.Optional("end_date"): cv.date,
+}
+_TEXTS = {
+    vol.Optional("description"): cv.string,
+    vol.Optional("location"): cv.string,
+    vol.Optional("label"): vol.Any(None, cv.string),
+}
+CREATE_SCHEMA = vol.Schema(
+    {vol.Required("entity_id"): cv.entity_id, vol.Required("summary"): cv.string, **_TIMES, **_TEXTS}
+)
+UPDATE_SCHEMA = vol.Schema(
+    {
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("uid"): cv.string,
+        vol.Optional("summary"): cv.string,
+        **_TIMES,
+        **_TEXTS,
+    }
+)
+DELETE_SCHEMA = vol.Schema({vol.Required("entity_id"): cv.entity_id, vol.Required("uid"): cv.string})
+
+
+def _invalid(key: str) -> ServiceValidationError:
+    return ServiceValidationError(translation_domain=DOMAIN, translation_key=key)
+
+
+def _failed(key: str) -> HomeAssistantError:
+    return HomeAssistantError(translation_domain=DOMAIN, translation_key=key)
+
+
+async def _translated[T](call: Awaitable[T]) -> T:
+    """Await a change and turn failures into messages people can act on."""
+    try:
+        return await call
+    except TimeTreeWriteUncertain as err:
+        _LOGGER.warning("TimeTree did not confirm a change: %s", err)
+        raise _failed("write_uncertain") from err
+    except TimeTreeEventNotFound as err:
+        raise _failed("event_gone") from err
+    except TimeTreeWriteRejected as err:
+        _LOGGER.warning("TimeTree refused a change: %s", err)
+        raise _failed("write_rejected") from err
+    except TimeTreeBusy as err:
+        raise _failed("busy") from err
+    except (TimeTreeError, UpdateFailed, ConfigEntryAuthFailed) as err:
+        _LOGGER.debug("TimeTree change failed", exc_info=True)
+        raise _failed("unavailable") from err
+
+
+def _check_event(coordinator: TimeTreeCoordinator, uid: str) -> None:
+    if not UID_RE.match(uid) or not coordinator.data.has(uid):
+        raise _invalid("unknown_event")
+    if coordinator.data.is_recurring(uid):
+        raise _invalid("recurring_event")
+
+
+def _tz_name(hass: HomeAssistant) -> str:
+    return hass.config.time_zone
+
+
+async def async_create(
+    coordinator: TimeTreeCoordinator,
+    *,
+    summary: str | None,
+    start: date | datetime,
+    end: date | datetime,
+    label_id: int | None = None,
+    description: str | None = None,
+    location: str | None = None,
+    rrule: str | None = None,
+) -> str | None:
+    """Create an event and return its uid."""
+    if not coordinator.changes_allowed:
+        raise _invalid("changes_disabled")
+    if label_id is None and coordinator.data.labels:
+        label_id = min(coordinator.data.labels)  # what the TimeTree app preselects
+    try:
+        payload = create_payload(
+            summary=summary,
+            start=start,
+            end=end,
+            tz_name=_tz_name(coordinator.hass),
+            label_id=label_id,
+            description=description,
+            location=location,
+            rrule=rrule,
+        )
+    except InvalidEvent as err:
+        raise _invalid(err.key) from err
+    return await _translated(coordinator.async_create_event(payload))
+
+
+async def async_update(coordinator: TimeTreeCoordinator, uid: str, changes: dict[str, Any]) -> None:
+    """Change the given fields of a single (not recurring) event."""
+    if not coordinator.changes_allowed:
+        raise _invalid("changes_disabled")
+    _check_event(coordinator, uid)
+    try:
+        payload = update_payload(changes, _tz_name(coordinator.hass))
+    except InvalidEvent as err:
+        raise _invalid(err.key) from err
+    if payload:
+        await _translated(coordinator.async_update_event(uid, payload))
+
+
+async def async_delete(coordinator: TimeTreeCoordinator, uid: str) -> None:
+    """Delete a single (not recurring) event."""
+    if not coordinator.changes_allowed:
+        raise _invalid("changes_disabled")
+    _check_event(coordinator, uid)
+    await _translated(coordinator.async_delete_event(uid))
+
+
+# ---- actions ----
+
+
+async def _async_target(hass: HomeAssistant, call: ServiceCall) -> tuple[TimeTreeCoordinator, int | None]:
+    """Coordinator (and label of a label calendar) behind ``entity_id``."""
+    entity_id = call.data["entity_id"]
+    if call.context.user_id:
+        user = await hass.auth.async_get_user(call.context.user_id)
+        if user is None:
+            raise UnknownUser(context=call.context)
+        if not user.permissions.check_entity(entity_id, POLICY_CONTROL):
+            raise Unauthorized(context=call.context, entity_id=entity_id, permission=POLICY_CONTROL)
+    coordinator = coordinator_for_entity(hass, entity_id)
+    if coordinator is None:
+        raise _invalid("not_a_timetree_calendar")
+    entry = er.async_get(hass).async_get(entity_id)
+    _, is_label, label = (entry.unique_id if entry else "").rpartition("_label_")
+    return coordinator, int(label) if is_label and label.isdigit() else None
+
+
+def _label(coordinator: TimeTreeCoordinator, value: str | None) -> int | None:
+    """Resolve a label given by name or id."""
+    if value is None or not value.strip():
+        return None
+    wanted = value.strip().casefold()
+    labels = coordinator.data.labels
+    for label in labels.values():
+        if label.name.casefold() == wanted:
+            return label.label_id
+    if wanted.isdigit() and int(wanted) in labels:
+        return int(wanted)
+    raise _invalid("unknown_label")
+
+
+def _span(data: dict[str, Any], *, required: bool) -> tuple[date | datetime, date | datetime] | None:
+    timed = [data.get("start_date_time"), data.get("end_date_time")]
+    days = [data.get("start_date"), data.get("end_date")]
+    if all(timed) and not any(days):
+        # times without an offset are Home Assistant's local time
+        start, end = (
+            t if t.tzinfo else t.replace(tzinfo=dt_util.get_default_time_zone()) for t in timed
+        )
+        return start, end
+    if all(days) and not any(timed):
+        return days[0], days[1]
+    if not required and not any(timed) and not any(days):
+        return None
+    raise _invalid("invalid_times")
+
+
+def async_register_actions(hass: HomeAssistant) -> None:
+    """Register ``timetree.create_event`` / ``update_event`` / ``delete_event``."""
+
+    async def _create(call: ServiceCall) -> ServiceResponse:
+        coordinator, own_label = await _async_target(hass, call)
+        start, end = _span(call.data, required=True)
+        uid = await async_create(
+            coordinator,
+            summary=call.data["summary"],
+            start=start,
+            end=end,
+            label_id=_label(coordinator, call.data.get("label")) or own_label,
+            description=call.data.get("description"),
+            location=call.data.get("location"),
+        )
+        return {"uid": uid} if call.return_response else None
+
+    async def _update(call: ServiceCall) -> None:
+        coordinator, _ = await _async_target(hass, call)
+        changes = {k: call.data[k] for k in ("summary", "description", "location") if k in call.data}
+        if span := _span(call.data, required=False):
+            changes["start"], changes["end"] = span
+        if (label_id := _label(coordinator, call.data.get("label"))) is not None:
+            changes["label_id"] = label_id
+        await async_update(coordinator, call.data["uid"], changes)
+
+    async def _delete(call: ServiceCall) -> None:
+        coordinator, _ = await _async_target(hass, call)
+        await async_delete(coordinator, call.data["uid"])
+
+    hass.services.async_register(
+        DOMAIN, SERVICE_CREATE, _create, schema=CREATE_SCHEMA, supports_response=SupportsResponse.OPTIONAL
+    )
+    hass.services.async_register(DOMAIN, SERVICE_UPDATE, _update, schema=UPDATE_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_DELETE, _delete, schema=DELETE_SCHEMA)

@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
-from homeassistant.components.calendar import CalendarEntity, CalendarEvent
+from homeassistant.components.calendar import (
+    CalendarEntity,
+    CalendarEntityFeature,
+    CalendarEvent,
+)
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.core import callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
+from . import actions
 from .const import DOMAIN, STATIC_URL_BASE
 from .coordinator import TimeTreeAccount, TimeTreeCoordinator
 
@@ -90,7 +97,7 @@ class TimeTreeCalendarEntity(CoordinatorEntity[TimeTreeCoordinator], CalendarEnt
     _attr_has_entity_name = True
     _attr_name = None  # use the device/entry name
     # changes every sync; not worth a database row each time
-    _unrecorded_attributes = frozenset({"last_sync", "labels"})
+    _unrecorded_attributes = frozenset({"last_sync", "labels", "people"})
     # Served by the integration itself, see __init__._async_register_brand_assets.
     _attr_entity_picture = f"{STATIC_URL_BASE}/icon.png"
 
@@ -100,6 +107,12 @@ class TimeTreeCalendarEntity(CoordinatorEntity[TimeTreeCoordinator], CalendarEnt
         # entities keep their entity_id, history and dashboard references.
         self._attr_unique_id = f"{DOMAIN}_{coordinator.calendar_id}"
         self._attr_device_info = calendar_device_info(coordinator)
+        if coordinator.changes_allowed:
+            self._attr_supported_features = (
+                CalendarEntityFeature.CREATE_EVENT
+                | CalendarEntityFeature.UPDATE_EVENT
+                | CalendarEntityFeature.DELETE_EVENT
+            )
 
     @property
     def available(self) -> bool:
@@ -124,7 +137,63 @@ class TimeTreeCalendarEntity(CoordinatorEntity[TimeTreeCoordinator], CalendarEnt
                 {"id": lbl.label_id, "name": lbl.name, "color": lbl.color}
                 for lbl in sorted(labels.values(), key=lambda l: l.name.lower())
             ],
+            "people": [
+                {"id": key, "name": name}
+                for key, name in sorted(
+                    self.coordinator.data.people.items(), key=lambda p: p[1].lower()
+                )
+            ],
         }
+
+    # Label given to events created through this entity.
+    _new_event_label: int | None = None
+
+    async def async_create_event(self, **kwargs: Any) -> None:
+        """Create an event (calendar dialog, ``calendar.create_event``)."""
+        await actions.async_create(
+            self.coordinator,
+            summary=kwargs.get("summary"),
+            start=kwargs["dtstart"],
+            end=kwargs["dtend"],
+            label_id=self._new_event_label,
+            description=kwargs.get("description"),
+            location=kwargs.get("location"),
+            rrule=kwargs.get("rrule"),
+        )
+
+    async def async_update_event(
+        self,
+        uid: str,
+        event: dict[str, Any],
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        """Change a single event (calendar dialog)."""
+        if event.get("rrule"):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="recurring_event"
+            )
+        # the dialog always sends the whole event: a missing text was cleared
+        await actions.async_update(
+            self.coordinator,
+            uid,
+            {
+                "summary": event.get("summary"),
+                "start": event["dtstart"],
+                "end": event["dtend"],
+                "description": event.get("description"),
+                "location": event.get("location"),
+            },
+        )
+
+    async def async_delete_event(
+        self,
+        uid: str,
+        recurrence_id: str | None = None,
+        recurrence_range: str | None = None,
+    ) -> None:
+        """Delete a single event (calendar dialog)."""
+        await actions.async_delete(self.coordinator, uid)
 
     def _includes(self, item) -> bool:
         """Whether an occurrence belongs to this entity (all of them here)."""
@@ -165,6 +234,7 @@ class TimeTreeLabelCalendarEntity(TimeTreeCalendarEntity):
     def __init__(self, coordinator: TimeTreeCoordinator, label_id: int) -> None:
         super().__init__(coordinator)
         self._label_id = label_id
+        self._new_event_label = label_id
         self._attr_unique_id = f"{DOMAIN}_{coordinator.calendar_id}_label_{label_id}"
 
     @property

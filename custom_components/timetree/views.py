@@ -97,6 +97,8 @@ class TimeTreeEventsView(HomeAssistantView):
                     "end": _serialize_when(item.dtend),
                     "recurrence_id": item.recurrence_id,
                     "label_id": store.label_id_of(item.uid) if item.uid else None,
+                    "people": store.people_of(item.uid) if item.uid else [],
+                    "recurring": store.is_recurring(item.uid) if item.uid else False,
                     "media_count": store.media_count_of(item.uid) if item.uid else 0,
                     "label": (
                         {"id": label.label_id, "name": label.name, "color": label.color}
