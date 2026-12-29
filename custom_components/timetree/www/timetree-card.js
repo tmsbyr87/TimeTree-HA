@@ -494,7 +494,12 @@ function readTitle(text, locale, today) {
   // "3.10" is a date for most of Europe, not ten past three
   if (range && !(/\.\d/.test(range[0]) && !/:|uhr|um |-|–|bis/i.test(range[0]))) put(range, +range[1], +range[2], range[3] === undefined ? null : +range[3], +(range[4] || 0));
   else if (hour) put(hour, +hour[1], 0, hour[2] === undefined ? null : +hour[2], 0);
-  else if (ampm) put(ampm, h24(ampm[1], ampm[3] || ampm[6]), +(ampm[2] || 0), ampm[4] === undefined ? null : h24(ampm[4], ampm[6]), +(ampm[5] || 0));
+  else if (ampm) {
+    const end = ampm[4] === undefined ? null : h24(ampm[4], ampm[6]); let from = h24(ampm[1], ampm[3] || ampm[6]);
+    // "11-1pm" starts in the morning: only the end says which half of the day it is
+    if (!ampm[3] && end !== null && from < 24 && from * 60 + +(ampm[2] || 0) >= end * 60 + +(ampm[5] || 0)) from = (from + 12) % 24;
+    put(ampm, from, +(ampm[2] || 0), end, +(ampm[5] || 0));
+  }
 
   const days = [[/übermorgen/.source, 2], ["morgen", 1], ["tomorrow", 1], ["heute", 0], ["today", 0]];
   for (let i = 1; i <= 7; i++) for (const l of new Set([locale || "en", "de", "en"])) {

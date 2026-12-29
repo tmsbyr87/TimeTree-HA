@@ -449,6 +449,9 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         except (TimeTreeSessionExpired, TimeTreeConnectionError) as err:
             _LOGGER.debug("Keeping previous TimeTree members: %s", err)
             return
+        if not members:  # every calendar has at least one: the request failed
+            self._people_at = None
+            return
         self._hint("member_keys", members)
         self._hint("virtual_member_keys", virtual)
         self.store.set_people(people_of_calendar(members, virtual))

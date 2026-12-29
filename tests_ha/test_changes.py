@@ -233,6 +233,17 @@ async def test_label_calendar_reaches_only_its_own_events(hass: HomeAssistant, f
     assert len(fake_client.writes) == 1
 
 
+async def test_names_survive_a_failed_member_request(hass: HomeAssistant, fake_client) -> None:
+    coordinator, _ = await _setup(hass)
+    people = dict(coordinator.data.people)
+    assert people == {"u901": "Anna", "v5": "Max"}
+    coordinator._people_at = None
+    with patch.object(fake_client, "async_get_members", return_value=[]):
+        await coordinator.async_refresh()
+    assert coordinator.data.people == people
+    assert coordinator._people_at is None  # asked again with the next sync
+
+
 async def test_calendar_dialog(hass: HomeAssistant, fake_client, hass_ws_client) -> None:
     _, entity_id = await _setup(hass)
     ws = await hass_ws_client(hass)
