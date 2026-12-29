@@ -172,7 +172,7 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 | `show_sync` | `true` | *Updated 3 min ago* and a refresh button in the header (TimeTree calendars) |
 | `tap_action` | `dialog` | `dialog` (detail sheet), `more-info` (entity dialog), `none` |
 | `accent_color` | theme primary | Any CSS colour, e.g. `#2ecc84` |
-| `labels` | all | Only show events with these TimeTree label ids (multi-select in the editor) |
+| `labels` | all | Only show events with these TimeTree labels (multi-select in the editor) |
 | `label_filter` | `false` | Chip bar on the card to toggle labels; choice is remembered per browser |
 | `show_label` | `true` | Label tag under each event |
 | `show_header` / `show_icon` | `true` | Header row and icon |

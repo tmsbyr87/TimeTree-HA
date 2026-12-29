@@ -314,6 +314,8 @@ const STYLE = `
     color: var(--tt-accent); font: inherit; font-size: .9em; font-weight: 600; cursor: pointer; }
   .form .hintbtn[hidden] { display: none; }
   .form .linkbtn { justify-self: start; border: none; background: transparent; color: var(--tt-accent); font: inherit; font-size: .9em; padding: 6px 0; cursor: pointer; }
+  .form .target { display: flex; align-items: center; gap: 6px; font-size: .9em; color: var(--tt-muted); }
+  .form .target ha-icon { --mdc-icon-size: 18px; }
   .form .err { color: var(--error-color, #db4437); font-size: .92em; }
   .actions { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
   .actions .grow { flex: 1; }
@@ -837,12 +839,15 @@ class TimeTreeCard extends HTMLElement {
     return (this._config.entities || []).length > 1 ? `n:${String(label.name).trim().toLowerCase()}` : labelKey(label.id);
   }
 
+  // The `labels` option holds numbers, on cards with several calendars also names.
+  _wanted(label) { return this._config.labels.includes(labelKey(label.id)) || this._config.labels.includes(this._chipKey(label)); }
+
   // Labels for the chip bar: of the chosen calendar, else of all of them.
   _chipLabels() {
     const c = this._config; const out = new Map();
     for (const entity of this._cal ? [this._cal] : c.entities || []) {
       for (const l of labelsOf(this._hass, [entity])) {
-        if (c.labels && c.labels.length && !c.labels.includes(labelKey(l.id))) continue;
+        if (c.labels && c.labels.length && !this._wanted(l)) continue;
         const key = this._chipKey(l); if (!out.has(key)) out.set(key, { key, name: l.name, color: l.color });
       }
     }
@@ -857,7 +862,7 @@ class TimeTreeCard extends HTMLElement {
   _visible(events) {
     const c = this._config;
     let out = events;
-    if (c.labels && c.labels.length) out = out.filter((e) => e.label && c.labels.includes(labelKey(e.label.id)));
+    if (c.labels && c.labels.length) out = out.filter((e) => e.label && this._wanted(e.label));
     if (c.label_filter && this._hidden.size) out = out.filter((e) => !this._hidden.has(e.label ? this._chipKey(e.label) : "__none"));
     if (this._cal) out = out.filter((e) => e.entity === this._cal);
     if (c.person_filter && this._person) out = out.filter((e) => e.people.some((p) => p.id === this._person));
@@ -1333,7 +1338,9 @@ class TimeTreeCard extends HTMLElement {
 
   _creatable() {
     if (!this._config.show_add || !this._hass) return [];
-    return (this._config.entities || []).filter((e) => supports(this._hass, e, FEATURE.CREATE));
+    const all = (this._config.entities || []).filter((e) => supports(this._hass, e, FEATURE.CREATE));
+    // never offer to add to another calendar than the one being looked at
+    return this._cal && !all.includes(this._cal) ? [] : all;
   }
 
   _editable(e) {
@@ -1403,6 +1410,7 @@ class TimeTreeCard extends HTMLElement {
         <form class="form" novalidate>
           <input id="tt-title" class="title" type="text" maxlength="200" autocomplete="off" enterkeyhint="done" aria-label="${t("fTitle")}" placeholder="${esc(f.mode === "new" ? t("fTitleHint") : t("fTitle"))}"${off}>
           <button type="button" class="hintbtn" id="tt-hint" hidden></button>
+          ${f.mode === "new" && cals.length === 1 && this._config.entities.length > 1 ? `<div class="target"><ha-icon icon="mdi:calendar-blank-outline"></ha-icon>${esc(this._entityName(f.entity))}</div>` : ""}
           ${f.mode === "new" && cals.length > 1 ? `<label class="f">${t("calendar")}<select id="tt-cal"${off}>${cals.map((id) => `<option value="${esc(id)}">${esc(this._entityName(id))}</option>`).join("")}</select></label>` : ""}
           ${labels.length ? `<div class="labels" role="radiogroup" aria-label="${t("label")}">${labels.map((l) => {
             const on = labelKey(l.id) === f.label;
@@ -1540,6 +1548,13 @@ class TimeTreeCard extends HTMLElement {
       return;
     }
     if (this._form === f) this._form = null;
+    if (f.mode === "new") {
+      // a new event hidden by a filter looks as if it had not been saved
+      if (this._cal) this._cal = f.entity;
+      this._person = null;
+      const label = this._formLabels(f.entity).find((l) => labelKey(l.id) === f.label);
+      if (label && this._hidden.delete(this._chipKey(label))) this._saveHidden();
+    }
     this.dispatchEvent(new CustomEvent("hass-notification", { bubbles: true, composed: true, detail: { message: this._t(done) } }));
     await this._maybeFetch(true);
   }
@@ -1591,9 +1606,18 @@ class TimeTreeCardEditor extends HTMLElement {
   }
   set hass(hass) { this._hass = hass; this._render(); }
 
+  _labelOptions() {
+    const entities = this._config.entities || []; const out = new Map();
+    for (const e of entities) for (const l of labelsOf(this._hass, [e])) {
+      const value = entities.length > 1 ? `n:${String(l.name).trim().toLowerCase()}` : labelKey(l.id);
+      if (!out.has(value)) out.set(value, { value, label: l.name });
+    }
+    return [...out.values()];
+  }
+
   get _schema() {
     const de = lang(this._hass) === "de"; const L = (d, e) => (de ? d : e);
-    const labels = labelsOf(this._hass, this._config.entities);
+    const labels = this._labelOptions();
     const schema = [
       { name: "entities", selector: { entity: { multiple: true, filter: { domain: "calendar" } } } },
       { type: "grid", name: "", schema: [
@@ -1619,7 +1643,7 @@ class TimeTreeCardEditor extends HTMLElement {
       ] },
     ];
     if (labels.length) {
-      schema.push({ name: "labels", selector: { select: { multiple: true, mode: "list", options: labels.map((l) => ({ value: labelKey(l.id), label: l.name })) } } });
+      schema.push({ name: "labels", selector: { select: { multiple: true, mode: "list", options: labels } } });
     }
     schema.push({ type: "grid", name: "", schema: [
       { name: "label_filter", selector: { boolean: {} } },
@@ -1675,6 +1699,10 @@ class TimeTreeCardEditor extends HTMLElement {
       this._form.addEventListener("value-changed", (ev) => {
         ev.stopPropagation();
         const value = { ...ev.detail.value };
+        if (JSON.stringify(value.labels || []) !== JSON.stringify(this._config.labels || [])) {
+          const offered = new Set(this._labelOptions().map((o) => o.value));
+          value.labels = (value.labels || []).filter((l) => offered.has(l)); // drop leftovers nobody can see
+        }
         for (const k of Object.keys(value)) if (JSON.stringify(value[k]) === JSON.stringify(DEFAULTS[k])) delete value[k];
         value.type = `custom:${CARD_TAG}`;
         this._config = { ...DEFAULTS, ...value };
