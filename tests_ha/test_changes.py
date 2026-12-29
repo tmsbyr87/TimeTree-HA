@@ -275,6 +275,15 @@ async def test_people_and_reminders(hass: HomeAssistant, fake_client) -> None:
         "attendees": [777, 902],
         "attachment": {"checklist": [{"title": "a", "checked": True}], "virtual_user_attendees": []},
     }
+    # Bob (v5) joined by a sync while the card's form showed nobody but Anna
+    coordinator.data._raw["42-1"] = joined = {**event([901], False), "attachment": {"virtual_user_attendees": [5]}}
+    change = {"entity_id": entity_id, "uid": "42-1", "people": [], "people_before": ["u901"]}
+    with (
+        patch.object(coordinator, "async_request_refresh"),
+        patch.object(fake_client, "async_sync_all_events", return_value=SyncResult([joined], 3, False)),
+    ):
+        await hass.services.async_call(DOMAIN, "update_event", change, blocking=True)
+    assert fake_client.writes[-1][3] == {"attendees": []}
     count = len(fake_client.writes)
     with (
         patch.object(fake_client, "async_sync_all_events", side_effect=TimeTreeConnectionError("x")),

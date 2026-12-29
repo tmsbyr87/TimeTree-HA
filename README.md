@@ -207,6 +207,10 @@ Labels are read from the calendar entity's `labels` attribute (TimeTree calendar
 
 > Running Lovelace in YAML mode? Add `/timetree_card/timetree-card.js` as a *module* resource yourself — the integration logs the exact URL at startup.
 
+<p align="center">
+  <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/memos.png" alt="Week view with weather and TimeTree memos" width="100%" />
+</p>
+
 ## Creating and editing events
 
 <p align="center">

@@ -71,6 +71,9 @@ UPDATE_SCHEMA = vol.Schema(
         vol.Optional("summary"): cv.string,
         **_TIMES,
         **_TEXTS,
+        # Sent by the card: who took part when its form was opened. A sync may
+        # have brought in others since, who must not be removed.
+        vol.Optional("people_before"): vol.All(cv.ensure_list, [cv.string]),
     }
 )
 COMMENT_SCHEMA = vol.Schema(
@@ -253,7 +256,7 @@ def _people(coordinator: TimeTreeCoordinator, values: list[str]) -> list[str]:
 
 
 async def _async_new_people(
-    coordinator: TimeTreeCoordinator, uid: str, wanted: list[str]
+    coordinator: TimeTreeCoordinator, uid: str, wanted: list[str], before: list[str] | None
 ) -> list[str]:
     """Apply a choice of people to the event as it is in TimeTree right now.
 
@@ -262,7 +265,8 @@ async def _async_new_people(
     """
     if not coordinator.changes_allowed:
         raise _invalid("changes_disabled")
-    before = attendee_keys(coordinator.data.raw(uid) or {})
+    if before is None:
+        before = attendee_keys(coordinator.data.raw(uid) or {})
     known = coordinator.data.people
     added = [key for key in wanted if key not in before]
     # former members cannot be chosen, so their absence means nothing
@@ -320,7 +324,10 @@ def async_register_actions(hass: HomeAssistant) -> None:
             changes["alerts"] = call.data["reminders"]
         if "people" in call.data:
             changes["people"] = await _async_new_people(
-                coordinator, call.data["uid"], _people(coordinator, call.data["people"])
+                coordinator,
+                call.data["uid"],
+                _people(coordinator, call.data["people"]),
+                call.data.get("people_before"),
             )
         await async_update(coordinator, call.data["uid"], changes, own_label)
 

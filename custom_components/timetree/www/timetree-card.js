@@ -1765,6 +1765,7 @@ class TimeTreeCard extends HTMLElement {
       const changed = {};
       for (const k of ["summary", "label", "location", "description"]) if (data[k] !== f.before[k] && !(k === "label" && !data[k])) changed[k] = data[k];
       for (const k of ["people", "reminders"]) if (JSON.stringify(data[k]) !== JSON.stringify(f.before[k])) changed[k] = data[k];
+      if (changed.people) changed.people_before = f.before.people;
       const times = ["start_date", "end_date", "start_date_time", "end_date_time"].filter((k) => data[k] !== undefined);
       if (times.some((k) => data[k] !== f.before[k])) for (const k of times) changed[k] = data[k];
       if (!Object.keys(changed).length) { this._closeDialog(); return; }
@@ -1801,7 +1802,7 @@ class TimeTreeCard extends HTMLElement {
     }
     this._notify(this._t(done));
     await this._maybeFetch(true);
-    if (f.from && this._open === f.from) { this._open = this._events.find((x) => x.entity === f.entity && x.uid === f.uid && +x.start === +f.from.start) || this._open; this._render(); }
+    if (f.from && this._open === f.from) { this._open = this._events.find((x) => x.entity === f.entity && x.uid === f.uid) || this._open; this._render(); }
   }
 
   _dialogHtml(now) {
