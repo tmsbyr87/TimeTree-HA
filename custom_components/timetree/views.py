@@ -28,7 +28,7 @@ _LOGGER = logging.getLogger(__name__)
 from .api import TimeTreeBusy, TimeTreeError
 from .comments import UID_RE
 from .const import DOMAIN
-from .coordinator import TimeTreeCoordinator, coordinator_for_entity
+from .coordinator import TimeTreeCoordinator, coordinator_for_entity, label_of_entity
 
 # Any authenticated user may call the view. Recurrence expansion is CPU-bound,
 # so an unbounded range (e.g. 1900–9999) would be a cheap denial of service.
@@ -125,8 +125,12 @@ class TimeTreeMemosView(HomeAssistantView):
             return self.json_message("Not a TimeTree calendar", HTTPStatus.NOT_FOUND)
         labels = coordinator.data.labels
         payload = []
+        only_label = label_of_entity(request.app["hass"], entity_id)
         for memo in coordinator.data.memos():
-            label = labels.get(memo.pop("label_id"))
+            label_id = memo.pop("label_id")
+            if only_label is not None and label_id != only_label:
+                continue
+            label = labels.get(label_id)
             payload.append(
                 {
                     **memo,

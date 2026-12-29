@@ -14,6 +14,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.timetree.api import (
     SyncResult,
+    TimeTreeConnectionError,
     TimeTreeLabel,
     TimeTreeWriteRejected,
     TimeTreeWriteUncertain,
@@ -252,13 +253,37 @@ async def test_people_and_reminders(hass: HomeAssistant, fake_client) -> None:
     assert (payload["attendees"], payload["alerts"]) == ([901], [30])
     assert payload["attachment"] == {"virtual_user_attendees": [5]}
 
-    # a former member still listed on the event is not removed silently
-    coordinator.data._raw["42-1"]["attendees"] = [901, 777]
-    with patch.object(coordinator, "async_request_refresh"):
+    # 777 is a former member. Meanwhile, in the app, someone ticked the checklist
+    # and 902 joined: only what was chosen here may change.
+    def event(attendees, checked):
+        return {
+            **coordinator.data.raw("42-1"),
+            "attendees": attendees,
+            "attachment": {"virtual_user_attendees": [5], "checklist": [{"title": "a", "checked": checked}]},
+        }
+
+    coordinator.data._raw["42-1"] = event([901, 777], False)
+    fresh = SyncResult([event([901, 777, 902], True)], 2, False)
+    with (
+        patch.object(coordinator, "async_request_refresh"),
+        patch.object(fake_client, "async_sync_all_events", return_value=fresh),
+    ):
         await hass.services.async_call(
             DOMAIN, "update_event", {"entity_id": entity_id, "uid": "42-1", "people": []}, blocking=True
         )
-    assert fake_client.writes[-1][3] == {"attendees": [777]}
+    assert fake_client.writes[-1][3] == {
+        "attendees": [777, 902],
+        "attachment": {"checklist": [{"title": "a", "checked": True}], "virtual_user_attendees": []},
+    }
+    count = len(fake_client.writes)
+    with (
+        patch.object(fake_client, "async_sync_all_events", side_effect=TimeTreeConnectionError("x")),
+        pytest.raises(HomeAssistantError),
+    ):
+        await hass.services.async_call(
+            DOMAIN, "update_event", {"entity_id": entity_id, "uid": "42-1", "people": ["Anna"]}, blocking=True
+        )
+    assert len(fake_client.writes) == count
     with pytest.raises(ServiceValidationError) as err:
         await hass.services.async_call(DOMAIN, "create_event", {**data, "people": ["Nobody"]}, blocking=True)
     assert err.value.translation_key == "unknown_person"

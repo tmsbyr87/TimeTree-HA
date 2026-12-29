@@ -1402,27 +1402,35 @@ class TimeTreeCard extends HTMLElement {
   _typed() { return !!((this._form && this._form.dirty) || (this._draft && this._draft.text.trim())); }
 
   _closeDialog() {
-    if (this._form && this._form.busy) return;
-    this._open = this._form = this._draft = null; this._render();
+    if ((this._form && this._form.busy) || (this._draft && this._draft.busy)) return;
+    // back from editing to the comment someone had started
+    const back = this._form && this._draft && this._draft.text.trim() ? this._form.from : null;
+    if (!back) this._draft = null;
+    this._form = null; this._open = back || null; this._render();
   }
 
   /* ---------- moving events in the week ---------- */
 
   _wireDrag(week) {
     // Mouse: drag. Touch: hold, then drag – so that swiping still scrolls.
+    // iOS only honours this if it is in place before the finger comes down.
+    week.addEventListener("touchmove", (t) => { if (this._drag && this._drag.active) t.preventDefault(); }, { passive: false });
     week.querySelectorAll(".wbar.movable").forEach((bar) => bar.addEventListener("pointerdown", (ev) => {
-      if (ev.button !== 0 || !ev.isPrimary || this._drag) return;
+      if (ev.button !== 0 || ev.ctrlKey || !ev.isPrimary) return;
+      this._endDrag(); // one that never got its end
       const box = week.getBoundingClientRect();
       const colAt = (x) => Math.max(0, Math.min(6, Math.floor(((x - box.left) / box.width) * 7)));
       const d = { week, bar, e: this._shown[Number(bar.dataset.i)], x: ev.clientX, y: ev.clientY, col: colAt(ev.clientX), by: 0, active: false, id: ev.pointerId };
       const lift = () => { if (this._drag !== d) return; d.active = true; week.classList.add("dragging"); bar.classList.add("lifted"); if (ev.pointerType !== "mouse" && navigator.vibrate) navigator.vibrate(15); };
       d.move = (m) => {
         if (m.pointerId !== d.id) return;
+        if (ev.pointerType === "mouse" && m.buttons === 0) { this._endDrag(); return; } // released outside
         const far = Math.hypot(m.clientX - d.x, m.clientY - d.y);
         if (!d.active) {
           if (ev.pointerType === "mouse" ? far > 6 : false) lift(); else { if (far > 10) this._endDrag(); return; }
         }
-        d.by = colAt(m.clientX) - d.col;
+        // the distance counts, not the border next to the pointer
+        d.by = Math.max(-d.col, Math.min(6 - d.col, Math.round(((m.clientX - d.x) / box.width) * 7)));
         bar.style.transform = `translateX(${(d.by * box.width) / 7}px) scale(1.03)`;
         week.querySelectorAll(".col").forEach((c, i) => c.classList.toggle("drop", i === d.col + d.by && d.by !== 0));
       };
@@ -1434,15 +1442,16 @@ class TimeTreeCard extends HTMLElement {
         // the click that follows belongs to the drag, not to the event
         const stop = (c) => { c.stopPropagation(); c.preventDefault(); };
         window.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 50);
-        if (by) this._moveEvent(e, by);
+        if (by) this._moveEvent(e, this._shifted(e, by));
       };
       d.cancel = (m) => { if (m.pointerId === d.id) this._endDrag(); };
       d.key = (k) => { if (k.key === "Escape") this._endDrag(); };
-      d.touch = (t) => { if (d.active) t.preventDefault(); }; // no scrolling while moving
-      d.menu = (m) => m.preventDefault();
-      if (ev.pointerType !== "mouse") { d.timer = setTimeout(lift, 400); bar.addEventListener("contextmenu", d.menu); }
+      d.menu = (m) => { if (ev.pointerType === "mouse") this._endDrag(); else m.preventDefault(); };
+      d.blur = () => this._endDrag();
+      if (ev.pointerType !== "mouse") d.timer = setTimeout(lift, 400);
+      window.addEventListener("contextmenu", d.menu); window.addEventListener("blur", d.blur);
       window.addEventListener("pointermove", d.move); window.addEventListener("pointerup", d.up); window.addEventListener("pointercancel", d.cancel);
-      window.addEventListener("keydown", d.key); bar.addEventListener("touchmove", d.touch, { passive: false });
+      window.addEventListener("keydown", d.key);
       this._drag = d;
     }));
   }
@@ -1451,7 +1460,7 @@ class TimeTreeCard extends HTMLElement {
     const d = this._drag; if (!d) return;
     this._drag = null; clearTimeout(d.timer);
     window.removeEventListener("pointermove", d.move); window.removeEventListener("pointerup", d.up); window.removeEventListener("pointercancel", d.cancel);
-    window.removeEventListener("keydown", d.key); d.bar.removeEventListener("touchmove", d.touch); d.bar.removeEventListener("contextmenu", d.menu);
+    window.removeEventListener("keydown", d.key); window.removeEventListener("contextmenu", d.menu); window.removeEventListener("blur", d.blur);
     d.week.classList.remove("dragging"); d.bar.classList.remove("lifted"); d.bar.style.transform = "";
     d.week.querySelectorAll(".col.drop").forEach((c) => c.classList.remove("drop"));
     if (d.active && this.isConnected) this._render(); // whatever changed meanwhile
@@ -1460,11 +1469,12 @@ class TimeTreeCard extends HTMLElement {
   // Same time of day on another day, also across a change to or from summer time.
   _shifted(e, days) {
     const on = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate() + days, x.getHours(), x.getMinutes());
-    return { start: on(e.start), end: on(e.end) };
+    const start = on(e.start); let end = on(e.end);
+    if (!e.allDay && end <= start) end = new Date(start.getTime() + (e.end - e.start)); // the hour that is skipped in spring
+    return { start, end };
   }
 
-  async _moveEvent(e, days, undo = false) {
-    const to = this._shifted(e, days);
+  async _moveEvent(e, to, undo = false) {
     const data = e.allDay ? { start_date: dayKey(to.start), end_date: dayKey(to.end) } : { start_date_time: isoLocal(to.start), end_date_time: isoLocal(to.end) };
     // show it at the new place at once
     this._events = this._events.map((x) => (x.entity === e.entity && x.uid === e.uid ? { ...x, ...to } : x)).sort((a, b) => a.start - b.start || a.end - b.end);
@@ -1472,7 +1482,7 @@ class TimeTreeCard extends HTMLElement {
     try {
       await this._hass.callService("timetree", "update_event", { entity_id: e.entity, uid: e.uid, ...data }, undefined, false);
       const moved = { ...e, ...to };
-      this._notify(this._t("moved", this._fmtDay(to.start)), undo ? null : { text: this._t("undo"), action: () => this._moveEvent(moved, -days, true) });
+      this._notify(this._t("moved", this._fmtDay(to.start)), undo ? null : { text: this._t("undo"), action: () => this._moveEvent(moved, { start: e.start, end: e.end }, true) });
     } catch (err) {
       this._notify(this._failure(err).text);
     }
@@ -1598,6 +1608,7 @@ class TimeTreeCard extends HTMLElement {
       d1: dayKey(e.start), t1: e.allDay ? "09:00" : timeKey(e.start), d2: dayKey(last), t2: e.allDay ? "10:00" : timeKey(e.end),
       label: e.label ? labelKey(e.label.id) : "", place: e.location, note: e.description, people: e.people.map((p) => p.id), reminders: [...e.reminders], more: !!(e.location || e.description || e.reminders.length), busy: false, sure: false, error: "", dirty: false };
     this._form.before = this._formData(this._form);
+    this._form.from = e;
     this._open = null;
     this._render(); this._focusTitle();
   }
@@ -1623,7 +1634,7 @@ class TimeTreeCard extends HTMLElement {
     const off = f.busy ? " disabled" : "";
     const tt = isTimeTree(this._hass, f.entity); const people = this._people(f.entity);
     const toggle = (attr, value, on, face) => `<button type="button" class="lb" id="tt-${attr}-${esc(String(value)).replace(/[^\w-]/g, "_")}" aria-pressed="${on}" data-${attr}="${esc(String(value))}"${off}>${face}</button>`;
-    const minutes = [...new Set([...(f.allDay ? [900, -540] : [0, 10, 30, 60, 1440]), ...f.reminders])].sort((a, b) => a - b);
+    const minutes = [...new Set([...(f.allDay ? [900, -540] : [0, 5, 10, 15, 30, 60, 1440]), ...f.reminders])].sort((a, b) => a - b);
     // Values are filled in by _wireForm: typing must not change this markup.
     return `<div class="backdrop" role="dialog" aria-modal="true" aria-labelledby="tt-h">
       <div class="sheet" style="${color ? `--c:${esc(color)}` : ""}"><div class="bar"></div><div class="inner">
@@ -1680,6 +1691,11 @@ class TimeTreeCard extends HTMLElement {
       }
       show();
     };
+    // reminders mean something else for all-day events: keep one choice for each
+    const setAllDay = (on) => {
+      if (f.allDay === on) return;
+      f.kept = { ...f.kept, [f.allDay]: f.reminders }; f.allDay = on; f.reminders = f.kept[on] || [];
+    };
     let idea = null;
     const hint = $("tt-hint");
     const think = () => {
@@ -1693,7 +1709,7 @@ class TimeTreeCard extends HTMLElement {
     const accept = () => {
       const len = Math.max(0, fromKeys(f.d2, f.t2) - fromKeys(f.d1, f.t1)) || 3600000;
       if (idea.day) f.d1 = idea.day;
-      if (idea.start) { if (f.allDay) f.reminders = []; f.t1 = idea.start; f.allDay = false; }
+      if (idea.start) { f.t1 = idea.start; setAllDay(false); }
       let end = new Date(fromKeys(f.d1, f.t1).getTime() + len);
       if (idea.end) { end = fromKeys(f.d1, idea.end); if (end <= fromKeys(f.d1, f.t1)) end = addDays(end, 1), end = fromKeys(dayKey(end), idea.end); }
       f.d2 = dayKey(end); f.t2 = timeKey(end); f.title = idea.title; f.dirty = true;
@@ -1712,7 +1728,7 @@ class TimeTreeCard extends HTMLElement {
     bind("tt-d1", "d1", startMoved); bind("tt-t1", "t1", startMoved);
     bind("tt-d2", "d2"); bind("tt-t2", "t2"); bind("tt-place", "place"); bind("tt-note", "note");
     bind("tt-cal", "entity", () => { f.label = this._defaultLabel(f.entity); f.people = []; this._render(); });
-    $("tt-all").addEventListener("change", (ev) => { f.allDay = ev.target.checked; f.reminders = []; f.dirty = true; this._render(); }); // reminders mean something else now
+    $("tt-all").addEventListener("change", (ev) => { setAllDay(ev.target.checked); f.dirty = true; this._render(); });
     bd.querySelectorAll("[data-label]").forEach((el) => el.addEventListener("click", () => { f.label = el.dataset.label; f.labelPicked = f.dirty = true; this._render(); }));
     const flip = (attr, key, read) => bd.querySelectorAll(`[data-${attr}]`).forEach((el) => el.addEventListener("click", () => {
       const v = read(el.getAttribute(`data-${attr}`)); f[key] = f[key].includes(v) ? f[key].filter((x) => x !== v) : [...f[key], v]; f.dirty = true; this._render();
@@ -1771,7 +1787,11 @@ class TimeTreeCard extends HTMLElement {
       if (this._form === f) this._render();
       return;
     }
-    if (this._form === f) this._form = null;
+    if (this._form === f) {
+      this._form = null;
+      if (f.from && done === "saved" && this._draft && this._draft.text.trim()) this._open = f.from; // the comment is still unsent
+      else this._draft = null;
+    }
     if (f.mode === "new") {
       // a new event hidden by a filter looks as if it had not been saved
       if (this._cal) this._cal = f.entity;
@@ -1781,6 +1801,7 @@ class TimeTreeCard extends HTMLElement {
     }
     this._notify(this._t(done));
     await this._maybeFetch(true);
+    if (f.from && this._open === f.from) { this._open = this._events.find((x) => x.entity === f.entity && x.uid === f.uid && +x.start === +f.from.start) || this._open; this._render(); }
   }
 
   _dialogHtml(now) {

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers import entity_registry as er, issue_registry as ir
 
 from custom_components.timetree.const import DOMAIN
 
@@ -76,3 +76,7 @@ async def test_memos_view(hass: HomeAssistant, fake_client, hass_client) -> None
     memo = (await answer.json())[0]
     assert (memo["title"], memo["label"]["name"], memo["checklist"]) == ("Shopping", "Kids", [])
     assert (await client.get("/api/timetree/memos/calendar.nope")).status == 404
+    ids = {e.unique_id: e.entity_id for e in er.async_get(hass).entities.values() if e.platform == DOMAIN}
+    store.put({"uuid": "n", "category": 2, "title": "Other", "label_id": 9, "start_at": 0, "end_at": 0})
+    answer = await client.get(f"/api/timetree/memos/{ids['timetree_42_label_3']}")
+    assert [m["title"] for m in await answer.json()] == ["Shopping"]  # a label calendar shows its own

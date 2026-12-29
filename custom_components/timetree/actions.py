@@ -23,7 +23,7 @@ from homeassistant.exceptions import (
     Unauthorized,
     UnknownUser,
 )
-from homeassistant.helpers import config_validation as cv, entity_registry as er
+from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -36,7 +36,7 @@ from .api import (
 )
 from .comments import UID_RE
 from .const import DOMAIN
-from .coordinator import TimeTreeCoordinator, coordinator_for_entity
+from .coordinator import TimeTreeCoordinator, coordinator_for_entity, label_of_entity
 from .people import attendee_keys
 from .write import InvalidEvent, create_payload, update_payload
 
@@ -220,9 +220,7 @@ async def _async_target(hass: HomeAssistant, call: ServiceCall) -> tuple[TimeTre
     coordinator = coordinator_for_entity(hass, entity_id)
     if coordinator is None or not entity_id.startswith("calendar."):
         raise _invalid("not_a_timetree_calendar")
-    entry = er.async_get(hass).async_get(entity_id)
-    _, is_label, label = (entry.unique_id if entry else "").rpartition("_label_")
-    return coordinator, int(label) if is_label and label.isdigit() else None
+    return coordinator, label_of_entity(hass, entity_id)
 
 
 def _label(coordinator: TimeTreeCoordinator, value: str | None) -> int | None:
@@ -252,6 +250,28 @@ def _people(coordinator: TimeTreeCoordinator, values: list[str]) -> list[str]:
             raise _invalid("unknown_person")
         keys += matches
     return keys
+
+
+async def _async_new_people(
+    coordinator: TimeTreeCoordinator, uid: str, wanted: list[str]
+) -> list[str]:
+    """Apply a choice of people to the event as it is in TimeTree right now.
+
+    People can only be written as a whole, together with the checklist. So get
+    the latest state first and change nothing but what was actually chosen.
+    """
+    if not coordinator.changes_allowed:
+        raise _invalid("changes_disabled")
+    before = attendee_keys(coordinator.data.raw(uid) or {})
+    known = coordinator.data.people
+    added = [key for key in wanted if key not in before]
+    # former members cannot be chosen, so their absence means nothing
+    removed = {key for key in before if key in known and key not in wanted}
+    await coordinator.async_refresh()
+    if not coordinator.last_update_success:
+        raise _failed("unavailable")
+    now = attendee_keys(coordinator.data.raw(uid) or {})
+    return [key for key in dict.fromkeys(now + added) if key not in removed]
 
 
 def _span(data: dict[str, Any], *, required: bool) -> tuple[date | datetime, date | datetime] | None:
@@ -299,13 +319,9 @@ def async_register_actions(hass: HomeAssistant) -> None:
         if "reminders" in call.data:
             changes["alerts"] = call.data["reminders"]
         if "people" in call.data:
-            # former members cannot be chosen, but must not be removed silently
-            hidden = [
-                key
-                for key in attendee_keys(coordinator.data.raw(call.data["uid"]) or {})
-                if key not in coordinator.data.people
-            ]
-            changes["people"] = _people(coordinator, call.data["people"]) + hidden
+            changes["people"] = await _async_new_people(
+                coordinator, call.data["uid"], _people(coordinator, call.data["people"])
+            )
         await async_update(coordinator, call.data["uid"], changes, own_label)
 
     async def _comment(call: ServiceCall) -> None:

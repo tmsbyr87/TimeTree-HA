@@ -657,6 +657,13 @@ def _matches(raw: dict | None, payload: dict, keys: tuple[str, ...]) -> bool:
     return raw is not None and all(same(raw.get(k), payload.get(k)) for k in keys)
 
 
+def label_of_entity(hass: HomeAssistant, entity_id: str) -> int | None:
+    """Label id behind a label calendar, None for every other entity."""
+    entry = er.async_get(hass).async_get(entity_id)
+    _, is_label, label = (str(entry.unique_id) if entry else "").rpartition("_label_")
+    return int(label) if is_label and label.isdigit() else None
+
+
 def coordinator_for_entity(hass: HomeAssistant, entity_id: str) -> TimeTreeCoordinator | None:
     """Coordinator behind a TimeTree calendar entity (incl. label calendars)."""
     entry = er.async_get(hass).async_get(entity_id)
