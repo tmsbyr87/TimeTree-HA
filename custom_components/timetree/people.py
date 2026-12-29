@@ -43,3 +43,14 @@ def attendee_keys(raw: dict[str, Any]) -> list[str]:
     virtual = attachment.get("virtual_user_attendees") if isinstance(attachment, dict) else None
     keys = [f"u{v}" for v in ids(raw.get("attendees"))] + [f"v{v}" for v in ids(virtual)]
     return list(dict.fromkeys(keys))
+
+
+def split_keys(keys: list[str]) -> tuple[list[int], list[int | str]]:
+    """Split person keys into TimeTree's ids: (members, virtual members)."""
+
+    def number(value: str) -> int | str:
+        return int(value) if value.isdigit() else value
+
+    keys = list(dict.fromkeys(keys))
+    members = [number(k[1:]) for k in keys if k.startswith("u")]
+    return [m for m in members if isinstance(m, int)], [number(k[1:]) for k in keys if k.startswith("v")]

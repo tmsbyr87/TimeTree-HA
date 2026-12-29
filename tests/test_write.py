@@ -94,6 +94,31 @@ def test_update_contains_only_the_changes():
         update_payload({"start": date(2027, 1, 1)}, "UTC")
 
 
+def test_people_and_reminders_of_a_new_event():
+    payload = _create(people=["u901", "v5", "u901"], alerts=[30, 0, 30])
+    assert payload["attendees"] == [901]
+    assert payload["attachment"] == {"virtual_user_attendees": [5]}
+    assert payload["alerts"] == [0, 30]
+    assert "attachment" not in _create(people=["u901"])
+    for bad in ([99_999], [True]):
+        with pytest.raises(InvalidEvent) as err:
+            _create(alerts=bad)
+        assert err.value.key == "invalid_reminder"
+
+
+def test_changing_people_keeps_the_rest_of_the_attachment():
+    raw = {
+        "attendees": [901],
+        "attachment": {"virtual_user_attendees": [5], "url": "https://x", "checklist": [{"title": "a"}], "ogp": 1},
+    }
+    assert update_payload({"people": ["u901", "v5"]}, "UTC", raw) == {}
+    assert update_payload({"people": ["u902", "v5"]}, "UTC", raw) == {"attendees": [902]}
+    assert update_payload({"people": ["u901"]}, "UTC", raw) == {
+        "attachment": {"url": "https://x", "checklist": [{"title": "a"}], "virtual_user_attendees": []}
+    }
+    assert update_payload({"alerts": []}, "UTC", raw) == {"alerts": []}
+
+
 def test_series_are_recognised():
     assert is_recurring({"recurrences": ["RRULE:FREQ=DAILY"]})
     assert is_recurring({"recurrences": [], "parent_id": "p"})
@@ -193,6 +218,17 @@ async def test_page_unreachable_is_a_connection_error(session):
         m.get(WEB_APP_URL, exception=TimeoutError())
         with pytest.raises(TimeTreeConnectionError):
             await TimeTreeClient(session, session_id="s").async_create_event(42, {})
+
+
+async def test_comment(session):
+    url = f"{EVENT}/abc/activity"
+    with aioresponses() as m:
+        m.get(WEB_APP_URL, body=PAGE)
+        m.post(url, payload={"event_activity": {"id": "c"}})
+        await TimeTreeClient(session, session_id="s").async_add_comment(42, "abc", "c", "Hallo")
+        assert _calls(m, "POST", url)[0].kwargs["json"] == {
+            "id": "c", "attachment": {"content": "Hallo"}, "silent": False,
+        }
 
 
 async def test_update_and_delete(session):

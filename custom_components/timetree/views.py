@@ -98,6 +98,7 @@ class TimeTreeEventsView(HomeAssistantView):
                     "recurrence_id": item.recurrence_id,
                     "label_id": store.label_id_of(item.uid) if item.uid else None,
                     "people": store.people_of(item.uid) if item.uid else [],
+                    "reminders": store.alerts_of(item.uid) if item.uid else [],
                     "recurring": store.is_recurring(item.uid) if item.uid else False,
                     "media_count": store.media_count_of(item.uid) if item.uid else 0,
                     "label": (
@@ -105,6 +106,33 @@ class TimeTreeEventsView(HomeAssistantView):
                         if label
                         else None
                     ),
+                }
+            )
+        return self.json(payload)
+
+
+class TimeTreeMemosView(HomeAssistantView):
+    """Memos of one TimeTree calendar."""
+
+    url = "/api/timetree/memos/{entity_id}"
+    name = "api:timetree:memos"
+    requires_auth = True
+
+    async def get(self, request: web.Request, entity_id: str) -> web.Response:
+        """Return ``[{uid, title, note, checklist, label, pinned}]``."""
+        coordinator = _coordinator_for(request.app["hass"], entity_id)
+        if coordinator is None:
+            return self.json_message("Not a TimeTree calendar", HTTPStatus.NOT_FOUND)
+        labels = coordinator.data.labels
+        payload = []
+        for memo in coordinator.data.memos():
+            label = labels.get(memo.pop("label_id"))
+            payload.append(
+                {
+                    **memo,
+                    "label": {"id": label.label_id, "name": label.name, "color": label.color}
+                    if label
+                    else None,
                 }
             )
         return self.json(payload)

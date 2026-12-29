@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import re
+import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
@@ -25,8 +26,10 @@ from .api import (
     TimeTreeApiChanged,
     TimeTreeAuthError,
     TimeTreeBusy,
+    TimeTreeCalendarGone,
     TimeTreeClient,
     TimeTreeConnectionError,
+    TimeTreeError,
     TimeTreeInvalidCredentials,
     TimeTreeRateLimited,
     TimeTreeSessionExpired,
@@ -84,6 +87,9 @@ _LOGIN_STATE_KEY = f"{DOMAIN}_login_state"
 MAX_HINTS = 100
 _HINT_RE = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 ISSUE_API_CHANGED = "api_changed"
+ISSUE_NO_ACCESS = "no_access"
+# Answers in a row that a calendar is gone before the user is told.
+NO_ACCESS_THRESHOLD = 2
 ISSUE_TRACKER_URL = "https://github.com/tmsbyr87/TimeTree-HA/issues"
 
 
@@ -263,6 +269,7 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         self._people_at: datetime | None = None
         self.changes_allowed: bool = bool(entry.options.get(CONF_ALLOW_CHANGES, False))
         self.api_change_streak = 0
+        self.no_access_streak = 0
         self.last_error_kind: str | None = None
         # Reminders due before setup are not replayed after a restart.
         self._last_tick = dt_util.now()
@@ -414,6 +421,29 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         self.store.discard(uid)
         await self._async_show_change(None)
 
+    async def async_add_comment(self, uid: str, content: str) -> None:
+        """Post a comment on an event."""
+        self._account.spend_budget()
+        comment_id = uuid.uuid4().hex
+        try:
+            await self._async_with_session(
+                lambda: self._client.async_add_comment(self._calendar_id, uid, comment_id, content)
+            )
+        except TimeTreeWriteUncertain as err:
+            # The answer got lost: look for the comment instead of posting it twice.
+            try:
+                self._account.spend_budget()
+                activities = await self._client.async_get_activities(self._calendar_id, uid)
+            except TimeTreeError:
+                raise err from None
+            if not any(str(a.get("id")) == comment_id for a in activities):
+                raise
+        finally:
+            # a request that started before must not bring the old list back
+            if pending := self._pending.get(uid):
+                await asyncio.wait([pending])
+            self._comments.pop(uid, None)
+
     async def _async_show_change(self, raw: dict | None) -> None:
         """Show a saved change now; the sync that follows makes it authoritative."""
         # Only a complete event may replace the known one.
@@ -510,7 +540,33 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
                 learn_more_url=ISSUE_TRACKER_URL,
             )
 
+    @property
+    def _no_access_issue(self) -> str:
+        return f"{ISSUE_NO_ACCESS}_{self._calendar_id}"
+
+    def _record_no_access(self) -> None:
+        self.last_error_kind = "no_access"
+        self.no_access_streak += 1
+        if self.no_access_streak == NO_ACCESS_THRESHOLD:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                self._no_access_issue,
+                is_fixable=False,
+                is_persistent=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_NO_ACCESS,
+                translation_placeholders={"calendar": self.calendar_name},
+            )
+
+    def clear_no_access(self) -> None:
+        """Take back the notice about a calendar that is gone."""
+        if self.no_access_streak >= NO_ACCESS_THRESHOLD:
+            ir.async_delete_issue(self.hass, DOMAIN, self._no_access_issue)
+        self.no_access_streak = 0
+
     def _record_success(self) -> None:
+        self.clear_no_access()
         if self.api_change_streak >= API_CHANGE_THRESHOLD:
             ir.async_delete_issue(self.hass, DOMAIN, ISSUE_API_CHANGED)
         self.api_change_streak = 0
@@ -548,6 +604,9 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
             except TimeTreeApiChanged as err:
                 self._record_api_change(err)
                 raise UpdateFailed(f"TimeTree answered with an unknown structure: {err}") from err
+            except TimeTreeCalendarGone as err:
+                self._record_no_access()
+                raise UpdateFailed("TimeTree calendar is gone or no longer shared") from err
             except TimeTreeConnectionError as err:
                 self.last_error_kind = "connection"
                 raise UpdateFailed(f"TimeTree unreachable: {err}") from err
@@ -586,7 +645,16 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
 
 def _matches(raw: dict | None, payload: dict, keys: tuple[str, ...]) -> bool:
     """Whether TimeTree has stored what we sent (empty and missing are the same)."""
-    return raw is not None and all((raw.get(k) or None) == (payload.get(k) or None) for k in keys)
+
+    def same(stored: object, sent: object) -> bool:
+        if isinstance(sent, dict):  # an attachment: TimeTree may add fields
+            stored = stored if isinstance(stored, dict) else {}
+            return all(same(stored.get(k), v) for k, v in sent.items())
+        if isinstance(sent, list) and isinstance(stored, list):
+            return sorted(map(str, stored)) == sorted(map(str, sent))
+        return (stored or None) == (sent or None)
+
+    return raw is not None and all(same(raw.get(k), payload.get(k)) for k in keys)
 
 
 def coordinator_for_entity(hass: HomeAssistant, entity_id: str) -> TimeTreeCoordinator | None:

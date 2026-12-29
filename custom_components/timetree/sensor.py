@@ -35,6 +35,7 @@ async def async_setup_entry(
             TimeTreeTodaySensor(coordinator),
             TimeTreeNextEventSensor(coordinator),
             TimeTreeLastSyncSensor(coordinator),
+            TimeTreeMemosSensor(coordinator),
         ]
     async_add_entities(entities)
 
@@ -117,3 +118,26 @@ class TimeTreeLastSyncSensor(_TimeTreeSensor):
     @property
     def native_value(self) -> datetime | None:
         return self.coordinator.last_sync
+
+
+class TimeTreeMemosSensor(_TimeTreeSensor):
+    """Number of memos; their texts as attribute."""
+
+    _key = "memos"
+    _attr_icon = "mdi:note-text-outline"
+    _attr_entity_registry_enabled_default = False
+    _unrecorded_attributes = frozenset({"memos"})
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.data.memo_count
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        keys = ("title", "note", "checklist", "pinned")
+        return {
+            "memos": [
+                {key: memo[key] for key in keys}
+                for memo in self.coordinator.data.memos(MAX_LISTED_EVENTS)
+            ]
+        }

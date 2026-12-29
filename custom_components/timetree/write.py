@@ -12,6 +12,9 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from .const import EVENT_CATEGORY_NORMAL
+from .people import attendee_keys, split_keys
+
+MAX_ALERT = 28 * 24 * 60  # minutes
 
 
 class InvalidEvent(ValueError):
@@ -62,6 +65,13 @@ def _title(value: str | None) -> str:
     return title
 
 
+def _alerts(minutes: list[int]) -> list[int]:
+    """Reminders as minutes before the start, without duplicates."""
+    if any(isinstance(m, bool) or not -MAX_ALERT <= m <= MAX_ALERT for m in minutes):
+        raise InvalidEvent("invalid_reminder")
+    return sorted(set(minutes))
+
+
 def _rrule_lines(rrule: str | None) -> list[str]:
     value = (rrule or "").strip()
     if not value:
@@ -79,8 +89,11 @@ def create_payload(
     description: str | None = None,
     location: str | None = None,
     rrule: str | None = None,
+    people: list[str] | None = None,
+    alerts: list[int] | None = None,
 ) -> dict[str, Any]:
-    """Body for a new event."""
+    """Body for a new event. ``people`` holds keys as in ``people.py``."""
+    members, virtual = split_keys(people or [])
     payload: dict[str, Any] = {
         "title": _title(summary),
         **_times(start, end, tz_name),
@@ -88,18 +101,25 @@ def create_payload(
         "note": (description or "").strip(),
         "location": (location or "").strip(),
         "url": "",
-        "attendees": [],
-        "alerts": [],
+        "attendees": members,
+        "alerts": _alerts(alerts or []),
         "file_uuids": [],
         "recurrences": _rrule_lines(rrule),
     }
     if label_id is not None:
         payload["label_id"] = label_id
+    if virtual:
+        payload["attachment"] = {"virtual_user_attendees": virtual}
     return payload
 
 
-def update_payload(changes: dict[str, Any], tz_name: str) -> dict[str, Any]:
-    """Body for changing an event: only the fields present in ``changes``."""
+def update_payload(
+    changes: dict[str, Any], tz_name: str, raw: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    """Body for changing an event: only the fields present in ``changes``.
+
+    ``raw`` is the event as TimeTree delivered it, needed to change people.
+    """
     payload: dict[str, Any] = {}
     if "summary" in changes:
         payload["title"] = _title(changes["summary"])
@@ -115,6 +135,20 @@ def update_payload(changes: dict[str, Any], tz_name: str) -> dict[str, Any]:
         payload["location_lat"] = payload["location_lon"] = None
     if changes.get("label_id") is not None:
         payload["label_id"] = changes["label_id"]
+    if "alerts" in changes:
+        payload["alerts"] = _alerts(changes["alerts"])
+    if "people" in changes:
+        old_members, old_virtual = split_keys(attendee_keys(raw or {}))
+        members, virtual = split_keys(changes["people"])
+        if members != old_members:
+            payload["attendees"] = members
+        if virtual != old_virtual:
+            # TimeTree drops what a changed attachment leaves out
+            old = (raw or {}).get("attachment") or {}
+            payload["attachment"] = {
+                **{key: old[key] for key in ("url", "checklist") if old.get(key)},
+                "virtual_user_attendees": virtual,
+            }
     return payload
 
 

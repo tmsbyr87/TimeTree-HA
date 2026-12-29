@@ -16,7 +16,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
-from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
+from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError, ServiceValidationError
 import voluptuous as vol
 
 from homeassistant.helpers import config_validation as cv
@@ -32,7 +32,7 @@ from .comments import UID_RE
 from .coordinator import TimeTreeAccount, TimeTreeCoordinator, coordinator_for_entity
 from .insights import describe, next_event
 from .entry_data import account_unique_id, migrate_v1, selected_calendars
-from .views import TimeTreeCommentsView, TimeTreeEventsView, TimeTreeLabelsView
+from .views import TimeTreeCommentsView, TimeTreeEventsView, TimeTreeLabelsView, TimeTreeMemosView
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -66,6 +66,7 @@ async def _async_register_static_assets(hass: HomeAssistant) -> None:
     # Label-aware event feed for the bundled card (authenticated).
     hass.http.register_view(TimeTreeEventsView())
     hass.http.register_view(TimeTreeLabelsView())
+    hass.http.register_view(TimeTreeMemosView())
     hass.http.register_view(TimeTreeCommentsView())
     hass.data[f"{DOMAIN}_static_registered"] = True
 
@@ -191,12 +192,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
 
     account = TimeTreeAccount(hass, entry)
     calendars = selected_calendars(dict(entry.data), dict(entry.options))
+    gone: list[int] = []
     # Sequential on purpose: if the stored session died, the first calendar
     # renews it and the others reuse the new cookie.
     for calendar_id, name in calendars.items():
         coordinator = TimeTreeCoordinator(hass, entry, account, calendar_id, name)
-        await coordinator.async_config_entry_first_refresh()
+        try:
+            await coordinator.async_config_entry_first_refresh()
+        except ConfigEntryNotReady:
+            # One calendar the account lost must not take the others down. It is
+            # still polled, so it comes back by itself if it is shared again.
+            if coordinator.last_error_kind != "no_access":
+                raise
+            coordinator.data = coordinator.store
+            gone.append(calendar_id)
         account.coordinators[calendar_id] = coordinator
+    if len(gone) == len(calendars) and calendars:
+        raise ConfigEntryNotReady("None of the selected TimeTree calendars is accessible")
 
     hass.data.setdefault(DOMAIN, {})[entry.entry_id] = account
     account.async_start_clock()
@@ -290,5 +302,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     """Unload a config entry."""
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     if ok:
-        hass.data[DOMAIN].pop(entry.entry_id, None)
+        account: TimeTreeAccount | None = hass.data[DOMAIN].pop(entry.entry_id, None)
+        for coordinator in account.coordinators.values() if account else ():
+            coordinator.clear_no_access()
     return ok

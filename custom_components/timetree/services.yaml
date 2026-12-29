@@ -49,6 +49,15 @@ create_event:
     description:
       selector:
         text:
+    people:
+      example: '["Anna", "Max"]'
+      selector:
+        text:
+          multiple: true
+    reminders:
+      example: "[30]"
+      selector:
+        object:
 
 update_event:
   fields:
@@ -88,6 +97,15 @@ update_event:
     description:
       selector:
         text:
+    people:
+      example: '["Anna", "Max"]'
+      selector:
+        text:
+          multiple: true
+    reminders:
+      example: "[30]"
+      selector:
+        object:
 
 delete_event:
   fields:
@@ -102,3 +120,22 @@ delete_event:
       required: true
       selector:
         text:
+
+add_comment:
+  fields:
+    entity_id:
+      required: true
+      selector:
+        entity:
+          filter:
+            - integration: timetree
+              domain: calendar
+    uid:
+      required: true
+      selector:
+        text:
+    comment:
+      required: true
+      selector:
+        text:
+          multiline: true

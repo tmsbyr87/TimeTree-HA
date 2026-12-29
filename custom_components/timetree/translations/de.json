@@ -64,6 +64,10 @@
     "api_changed": {
       "title": "TimeTree hat seine Web-Schnittstelle geändert",
       "description": "TimeTree hat mehrfach hintereinander in einem Datenformat geantwortet, das diese Integration nicht versteht. Das bedeutet meist, dass TimeTree seine (inoffizielle) Web-Schnittstelle geändert hat. Der Kalender behält die zuletzt bekannten Termine. Bitte in HACS nach einem Update der TimeTree-Integration schauen oder den Fehler über den Link unten melden – die Diagnose-Datei kann bedenkenlos angehängt werden, sie enthält keine persönlichen Daten."
+    },
+    "no_access": {
+      "title": "Kein Zugriff auf {calendar}",
+      "description": "TimeTree meldet, dass es den Kalender „{calendar}“ nicht gibt oder dass er nicht mehr mit deinem Konto geteilt ist. Die zuletzt bekannten Termine bleiben bis zum nächsten Neustart sichtbar. Wenn du ihn nicht mehr brauchst, wähle ihn unter Einstellungen → Geräte & Dienste → TimeTree → Konfigurieren ab. Wird er wieder mit dir geteilt, geht die Synchronisierung von selbst weiter."
     }
   },
   "entity": {
@@ -76,6 +80,9 @@
       },
       "last_sync": {
         "name": "Letzte Synchronisierung"
+      },
+      "memos": {
+        "name": "Memos"
       }
     }
   },
@@ -133,6 +140,14 @@
         "description": {
           "name": "Notiz",
           "description": "Zusätzlicher Text."
+        },
+        "people": {
+          "name": "Teilnehmer",
+          "description": "Namen der Mitglieder des Kalenders, die teilnehmen."
+        },
+        "reminders": {
+          "name": "Erinnerungen",
+          "description": "Minuten vor dem Beginn, z. B. 30. 0 heißt zum Beginn."
         }
       }
     },
@@ -179,6 +194,14 @@
         "description": {
           "name": "Notiz",
           "description": "Zusätzlicher Text."
+        },
+        "people": {
+          "name": "Teilnehmer",
+          "description": "Namen der Mitglieder des Kalenders, die teilnehmen."
+        },
+        "reminders": {
+          "name": "Erinnerungen",
+          "description": "Minuten vor dem Beginn, z. B. 30. 0 heißt zum Beginn."
         }
       }
     },
@@ -193,6 +216,24 @@
         "uid": {
           "name": "Termin-ID",
           "description": "Die uid des Termins, z. B. aus einem Kalender-Auslöser oder dem Ereignis timetree_reminder."
+        }
+      }
+    },
+    "add_comment": {
+      "name": "Kommentar schreiben",
+      "description": "Schreibt einen Kommentar zu einem Termin. Alle Mitglieder des Kalenders können ihn lesen.",
+      "fields": {
+        "entity_id": {
+          "name": "Kalender",
+          "description": "Eine TimeTree-Kalender-Entität."
+        },
+        "uid": {
+          "name": "Termin-ID",
+          "description": "Die uid des Termins, z. B. aus einem Kalender-Auslöser oder dem Ereignis timetree_reminder."
+        },
+        "comment": {
+          "name": "Kommentar",
+          "description": "Text des Kommentars."
         }
       }
     }
@@ -233,6 +274,15 @@
     },
     "write_uncertain": {
       "message": "TimeTree hat die Änderung nicht bestätigt. Bitte erst im Kalender nachsehen, ob sie gespeichert wurde, und dann erneut versuchen."
+    },
+    "unknown_person": {
+      "message": "Kein (eindeutiges) Mitglied dieses Kalenders heißt so."
+    },
+    "invalid_reminder": {
+      "message": "Erinnerungen sind Minuten vor dem Beginn, höchstens vier Wochen."
+    },
+    "invalid_comment": {
+      "message": "Bitte einen Kommentar eingeben (höchstens 4000 Zeichen)."
     }
   }
 }

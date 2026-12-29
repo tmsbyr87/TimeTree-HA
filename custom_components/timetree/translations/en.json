@@ -64,6 +64,10 @@
     "api_changed": {
       "title": "TimeTree changed its web API",
       "description": "TimeTree answered several times in a row with a data format this integration does not understand. This usually means TimeTree changed its (unofficial) web API. Your calendar keeps its last known events. Please check for an update of the TimeTree integration in HACS, or report it via the link below – attach the diagnostics download, it contains no personal data."
+    },
+    "no_access": {
+      "title": "No access to {calendar}",
+      "description": "TimeTree says that the calendar “{calendar}” does not exist or is no longer shared with your account. Its last known events stay visible until you restart. If you no longer need it, deselect it under Settings → Devices & services → TimeTree → Configure. If it is shared with you again, syncing continues by itself."
     }
   },
   "entity": {
@@ -76,6 +80,9 @@
       },
       "last_sync": {
         "name": "Last sync"
+      },
+      "memos": {
+        "name": "Memos"
       }
     }
   },
@@ -133,6 +140,14 @@
         "description": {
           "name": "Note",
           "description": "Additional text."
+        },
+        "people": {
+          "name": "Participants",
+          "description": "Names of the calendar's members who take part."
+        },
+        "reminders": {
+          "name": "Reminders",
+          "description": "Minutes before the start, e.g. 30. 0 means at the start."
         }
       }
     },
@@ -179,6 +194,14 @@
         "description": {
           "name": "Note",
           "description": "Additional text."
+        },
+        "people": {
+          "name": "Participants",
+          "description": "Names of the calendar's members who take part."
+        },
+        "reminders": {
+          "name": "Reminders",
+          "description": "Minutes before the start, e.g. 30. 0 means at the start."
         }
       }
     },
@@ -193,6 +216,24 @@
         "uid": {
           "name": "Event id",
           "description": "The event's uid, e.g. from a calendar trigger or the timetree_reminder event."
+        }
+      }
+    },
+    "add_comment": {
+      "name": "Add comment",
+      "description": "Posts a comment on an event. All members of the calendar can read it.",
+      "fields": {
+        "entity_id": {
+          "name": "Calendar",
+          "description": "A TimeTree calendar entity."
+        },
+        "uid": {
+          "name": "Event id",
+          "description": "The event's uid, e.g. from a calendar trigger or the timetree_reminder event."
+        },
+        "comment": {
+          "name": "Comment",
+          "description": "Text of the comment."
         }
       }
     }
@@ -233,6 +274,15 @@
     },
     "write_uncertain": {
       "message": "TimeTree did not confirm the change. Please check in the calendar whether it was saved before you try again."
+    },
+    "unknown_person": {
+      "message": "No (unique) member of this calendar has that name."
+    },
+    "invalid_reminder": {
+      "message": "Reminders are minutes before the start, at most four weeks."
+    },
+    "invalid_comment": {
+      "message": "Please enter a comment (at most 4000 characters)."
     }
   }
 }

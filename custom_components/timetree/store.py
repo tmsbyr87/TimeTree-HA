@@ -15,11 +15,16 @@ from ical.event import Event
 from ical.timeline import Timeline
 
 from .api import TimeTreeLabel
+from .const import EVENT_CATEGORY_MEMO
 from .event import birthday_as_event, is_birthday, is_deleted, to_ical_event
 from .people import attendee_keys
 from .write import is_recurring
 
 _LOGGER = logging.getLogger(__name__)
+
+
+def _number(value: Any) -> float:
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
 
 
 class EventStore:
@@ -143,6 +148,34 @@ class EventStore:
             if -525_600 <= minutes <= 525_600 and minutes not in result:
                 result.append(minutes)
         return result
+
+    def memos(self, limit: int = 50) -> list[dict[str, Any]]:
+        """TimeTree memos: pinned ones first, then the most recently changed."""
+        found = [r for r in list(self._raw.values()) if r.get("category") == EVENT_CATEGORY_MEMO]
+        found.sort(key=lambda r: (bool(r.get("pinned_at")), _number(r.get("updated_at"))), reverse=True)
+        result = []
+        for raw in found[:limit]:
+            attachment = raw.get("attachment")
+            checklist = attachment.get("checklist") if isinstance(attachment, dict) else None
+            result.append(
+                {
+                    "uid": str(raw["uuid"]),
+                    "title": str(raw.get("title") or "").strip(),
+                    "note": str(raw.get("note") or "").strip(),
+                    "label_id": self.label_id_of(raw["uuid"]),
+                    "pinned": bool(raw.get("pinned_at")),
+                    "checklist": [
+                        {"title": str(i.get("title") or ""), "checked": bool(i.get("checked"))}
+                        for i in (checklist if isinstance(checklist, list) else [])
+                        if isinstance(i, dict)
+                    ],
+                }
+            )
+        return result
+
+    @property
+    def memo_count(self) -> int:
+        return sum(r.get("category") == EVENT_CATEGORY_MEMO for r in self._raw.values())
 
     def raw_events(self) -> list[dict[str, Any]]:
         """Copies of the stored raw payloads (for diagnostics)."""

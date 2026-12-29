@@ -16,6 +16,7 @@ from .const import (
     CONF_EMAIL,
     CONF_PASSWORD,
     CONF_SESSION_ID,
+    EVENT_CATEGORY_MEMO,
     EVENT_TYPE_BIRTHDAY,
 )
 
@@ -54,7 +55,9 @@ def calendar_diagnostics(
     nested: dict[str, set[str]] = {"event_files_keys": set(), "event_attachment_keys": set()}
     nested["birthday_filled_keys"] = set()
     all_day = recurring = with_label = with_location = with_alerts = 0
-    birthdays = with_attendees = 0
+    birthdays = with_attendees = memos = 0
+    nested["memo_filled_keys"] = set()
+    alerts: Counter[str] = Counter()
     for raw in raw_events:
         keys.update(raw.keys())
         all_day += bool(raw.get("all_day"))
@@ -63,6 +66,12 @@ def calendar_diagnostics(
         with_location += bool(raw.get("location"))
         with_alerts += bool(raw.get("alerts"))
         with_attendees += bool(raw.get("attendees"))
+        if raw.get("category") == EVENT_CATEGORY_MEMO:
+            memos += 1
+            nested["memo_filled_keys"].update(k for k, v in raw.items() if v)
+        for minutes in raw.get("alerts") if isinstance(raw.get("alerts"), list) else []:
+            if isinstance(minutes, int):
+                alerts[f"{'all_day' if raw.get('all_day') else 'timed'} {minutes}"] += 1
         if raw.get("type") == EVENT_TYPE_BIRTHDAY:
             birthdays += 1
             # which fields carry anything – birthdays arrive without a title
@@ -92,6 +101,8 @@ def calendar_diagnostics(
             "with_alerts": with_alerts,
             "with_attendees": with_attendees,
             "birthdays": birthdays,
+            "memos": memos,
+            "alert_minutes": dict(alerts.most_common(30)),
             "window_occurrences": window_size,
             # field names only – tells us when TimeTree adds/removes fields
             "field_names": sorted(keys),

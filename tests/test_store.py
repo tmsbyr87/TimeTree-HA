@@ -78,6 +78,29 @@ def test_timeline_is_cached_per_timezone_and_invalidated_on_merge():
     assert sorted(starts) == ["a", "b"]
 
 
+def test_memos_are_listed_but_not_events():
+    def memo(uid, **kw):
+        return {**_raw(uid, uid.upper()), "category": 2, "all_day": True, **kw}
+
+    store = EventStore()
+    store.merge(
+        [
+            _raw("event", "Event"),
+            memo("old", updated_at=1),
+            memo("new", updated_at=9, note=" Text ", label_id=3,
+                 attachment={"checklist": [{"title": "Milk", "checked": True}, "junk"]}),
+            memo("pin", updated_at=0, pinned_at=5, attachment=None),
+        ],
+        cursor=1,
+    )
+    memos = store.memos()
+    assert [m["uid"] for m in memos] == ["pin", "new", "old"]
+    assert memos[1]["note"] == "Text" and memos[1]["label_id"] == 3
+    assert memos[1]["checklist"] == [{"title": "Milk", "checked": True}]
+    assert store.memo_count == 3 and len(store.memos(1)) == 1
+    assert [e.uid for e in store.calendar().events] == ["event"]
+
+
 def test_birthdays_are_named_after_their_member():
     birthday = {**_raw("b", ""), "title": "", "type": 1, "author_id": 901, "all_day": True,
                 "recurrences": ["RRULE:FREQ=YEARLY"]}

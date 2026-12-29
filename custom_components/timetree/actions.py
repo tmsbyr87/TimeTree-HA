@@ -37,6 +37,7 @@ from .api import (
 from .comments import UID_RE
 from .const import DOMAIN
 from .coordinator import TimeTreeCoordinator, coordinator_for_entity
+from .people import attendee_keys
 from .write import InvalidEvent, create_payload, update_payload
 
 _LOGGER = logging.getLogger(__name__)
@@ -44,6 +45,8 @@ _LOGGER = logging.getLogger(__name__)
 SERVICE_CREATE = "create_event"
 SERVICE_UPDATE = "update_event"
 SERVICE_DELETE = "delete_event"
+SERVICE_COMMENT = "add_comment"
+MAX_COMMENT = 4000
 
 _TIMES = {
     vol.Optional("start_date_time"): cv.datetime,
@@ -55,6 +58,8 @@ _TEXTS = {
     vol.Optional("description"): cv.string,
     vol.Optional("location"): cv.string,
     vol.Optional("label"): vol.Any(None, cv.string),
+    vol.Optional("people"): vol.All(cv.ensure_list, [cv.string]),
+    vol.Optional("reminders"): vol.All(cv.ensure_list, [vol.Coerce(int)]),
 }
 CREATE_SCHEMA = vol.Schema(
     {vol.Required("entity_id"): cv.entity_id, vol.Required("summary"): cv.string, **_TIMES, **_TEXTS}
@@ -66,6 +71,13 @@ UPDATE_SCHEMA = vol.Schema(
         vol.Optional("summary"): cv.string,
         **_TIMES,
         **_TEXTS,
+    }
+)
+COMMENT_SCHEMA = vol.Schema(
+    {
+        vol.Required("entity_id"): cv.entity_id,
+        vol.Required("uid"): cv.string,
+        vol.Required("comment"): cv.string,
     }
 )
 DELETE_SCHEMA = vol.Schema({vol.Required("entity_id"): cv.entity_id, vol.Required("uid"): cv.string})
@@ -98,7 +110,9 @@ async def _translated[T](call: Awaitable[T]) -> T:
         raise _failed("unavailable") from err
 
 
-def _check_event(coordinator: TimeTreeCoordinator, uid: str, only_label: int | None) -> None:
+def _check_event(
+    coordinator: TimeTreeCoordinator, uid: str, only_label: int | None, *, series: bool = False
+) -> None:
     if (
         not UID_RE.match(uid)
         or not coordinator.data.has(uid)
@@ -106,7 +120,7 @@ def _check_event(coordinator: TimeTreeCoordinator, uid: str, only_label: int | N
         or (only_label is not None and coordinator.data.label_id_of(uid) != only_label)
     ):
         raise _invalid("unknown_event")
-    if coordinator.data.is_recurring(uid):
+    if not series and coordinator.data.is_recurring(uid):
         raise _invalid("recurring_event")
 
 
@@ -124,6 +138,8 @@ async def async_create(
     description: str | None = None,
     location: str | None = None,
     rrule: str | None = None,
+    people: list[str] | None = None,
+    alerts: list[int] | None = None,
 ) -> str | None:
     """Create an event and return its uid."""
     if not coordinator.changes_allowed:
@@ -140,6 +156,8 @@ async def async_create(
             description=description,
             location=location,
             rrule=rrule,
+            people=people,
+            alerts=alerts,
         )
     except InvalidEvent as err:
         raise _invalid(err.key) from err
@@ -157,7 +175,7 @@ async def async_update(
         raise _invalid("changes_disabled")
     _check_event(coordinator, uid, only_label)
     try:
-        payload = update_payload(changes, _tz_name(coordinator.hass))
+        payload = update_payload(changes, _tz_name(coordinator.hass), coordinator.data.raw(uid))
     except InvalidEvent as err:
         raise _invalid(err.key) from err
     if payload:
@@ -172,6 +190,19 @@ async def async_delete(
         raise _invalid("changes_disabled")
     _check_event(coordinator, uid, only_label)
     await _translated(coordinator.async_delete_event(uid))
+
+
+async def async_comment(
+    coordinator: TimeTreeCoordinator, uid: str, comment: str, only_label: int | None = None
+) -> None:
+    """Post a comment. Works for recurring events too, it does not change them."""
+    if not coordinator.changes_allowed:
+        raise _invalid("changes_disabled")
+    _check_event(coordinator, uid, only_label, series=True)
+    text = comment.strip()
+    if not text or len(text) > MAX_COMMENT:
+        raise _invalid("invalid_comment")
+    await _translated(coordinator.async_add_comment(uid, text))
 
 
 # ---- actions ----
@@ -208,6 +239,21 @@ def _label(coordinator: TimeTreeCoordinator, value: str | None) -> int | None:
     raise _invalid("unknown_label")
 
 
+def _people(coordinator: TimeTreeCoordinator, values: list[str]) -> list[str]:
+    """Resolve people given by name or key."""
+    known = coordinator.data.people
+    keys = []
+    for value in values:
+        wanted = value.strip()
+        matches = [wanted] if wanted in known else [
+            key for key, name in known.items() if name.casefold() == wanted.casefold()
+        ]
+        if len(matches) != 1:  # unknown, or two people share the name
+            raise _invalid("unknown_person")
+        keys += matches
+    return keys
+
+
 def _span(data: dict[str, Any], *, required: bool) -> tuple[date | datetime, date | datetime] | None:
     timed = [data.get("start_date_time"), data.get("end_date_time")]
     days = [data.get("start_date"), data.get("end_date")]
@@ -238,6 +284,8 @@ def async_register_actions(hass: HomeAssistant) -> None:
             label_id=_label(coordinator, call.data.get("label")) or own_label,
             description=call.data.get("description"),
             location=call.data.get("location"),
+            people=_people(coordinator, call.data.get("people", [])),
+            alerts=call.data.get("reminders"),
         )
         return {"uid": uid} if call.return_response else None
 
@@ -248,7 +296,21 @@ def async_register_actions(hass: HomeAssistant) -> None:
             changes["start"], changes["end"] = span
         if (label_id := _label(coordinator, call.data.get("label"))) is not None:
             changes["label_id"] = label_id
+        if "reminders" in call.data:
+            changes["alerts"] = call.data["reminders"]
+        if "people" in call.data:
+            # former members cannot be chosen, but must not be removed silently
+            hidden = [
+                key
+                for key in attendee_keys(coordinator.data.raw(call.data["uid"]) or {})
+                if key not in coordinator.data.people
+            ]
+            changes["people"] = _people(coordinator, call.data["people"]) + hidden
         await async_update(coordinator, call.data["uid"], changes, own_label)
+
+    async def _comment(call: ServiceCall) -> None:
+        coordinator, own_label = await _async_target(hass, call)
+        await async_comment(coordinator, call.data["uid"], call.data["comment"], own_label)
 
     async def _delete(call: ServiceCall) -> None:
         coordinator, own_label = await _async_target(hass, call)
@@ -258,4 +320,5 @@ def async_register_actions(hass: HomeAssistant) -> None:
         DOMAIN, SERVICE_CREATE, _create, schema=CREATE_SCHEMA, supports_response=SupportsResponse.OPTIONAL
     )
     hass.services.async_register(DOMAIN, SERVICE_UPDATE, _update, schema=UPDATE_SCHEMA)
+    hass.services.async_register(DOMAIN, SERVICE_COMMENT, _comment, schema=COMMENT_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_DELETE, _delete, schema=DELETE_SCHEMA)

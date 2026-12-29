@@ -244,6 +244,62 @@ async def test_names_survive_a_failed_member_request(hass: HomeAssistant, fake_c
     assert coordinator._people_at is None  # asked again with the next sync
 
 
+async def test_people_and_reminders(hass: HomeAssistant, fake_client) -> None:
+    coordinator, entity_id = await _setup(hass)
+    data = {"entity_id": entity_id, "summary": "x", "people": ["anna", "v5"], "reminders": [30], **_times()}
+    await hass.services.async_call(DOMAIN, "create_event", data, blocking=True)
+    payload = fake_client.writes[0][2]
+    assert (payload["attendees"], payload["alerts"]) == ([901], [30])
+    assert payload["attachment"] == {"virtual_user_attendees": [5]}
+
+    # a former member still listed on the event is not removed silently
+    coordinator.data._raw["42-1"]["attendees"] = [901, 777]
+    with patch.object(coordinator, "async_request_refresh"):
+        await hass.services.async_call(
+            DOMAIN, "update_event", {"entity_id": entity_id, "uid": "42-1", "people": []}, blocking=True
+        )
+    assert fake_client.writes[-1][3] == {"attendees": [777]}
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(DOMAIN, "create_event", {**data, "people": ["Nobody"]}, blocking=True)
+    assert err.value.translation_key == "unknown_person"
+
+
+async def test_comment(hass: HomeAssistant, fake_client) -> None:
+    coordinator, entity_id = await _setup(hass)
+    data = {"entity_id": entity_id, "uid": "42-1"}
+    assert len(await coordinator.async_get_comments("42-1")) == 1
+    coordinator.data._raw["42-1"]["recurrences"] = ["RRULE:FREQ=WEEKLY"]  # allowed for series, too
+    await hass.services.async_call(DOMAIN, "add_comment", {**data, "comment": " Hi "}, blocking=True)
+    assert fake_client.writes == [("comment", 42, "42-1", "Hi")]
+    assert [c["content"] for c in await coordinator.async_get_comments("42-1")][-1] == "Hi"
+    for bad in ("  ", "x" * 4001):
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(DOMAIN, "add_comment", {**data, "comment": bad}, blocking=True)
+
+
+async def test_comment_with_lost_answer(hass: HomeAssistant, fake_client) -> None:
+    _, entity_id = await _setup(hass)
+    data = {"entity_id": entity_id, "uid": "42-1", "comment": "Hi"}
+    fake_client.write_error = TimeTreeWriteUncertain("x")
+    await hass.services.async_call(DOMAIN, "add_comment", data, blocking=True)  # found, so it was saved
+    assert len(fake_client.writes) == 1
+    with (
+        patch.object(fake_client, "async_get_activities", return_value=[]),
+        pytest.raises(HomeAssistantError) as err,
+    ):
+        await hass.services.async_call(DOMAIN, "add_comment", data, blocking=True)
+    assert err.value.translation_key == "write_uncertain"
+
+
+async def test_comment_is_off_by_default(hass: HomeAssistant, fake_client) -> None:
+    _, entity_id = await _setup(hass, allow=False)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "add_comment", {"entity_id": entity_id, "uid": "42-1", "comment": "x"}, blocking=True
+        )
+    assert fake_client.writes == []
+
+
 async def test_calendar_dialog(hass: HomeAssistant, fake_client, hass_ws_client) -> None:
     _, entity_id = await _setup(hass)
     ws = await hass_ws_client(hass)

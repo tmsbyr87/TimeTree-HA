@@ -64,6 +64,10 @@ class TimeTreeBusy(TimeTreeError):
     """An on-demand request was refused locally to protect the TimeTree account."""
 
 
+class TimeTreeCalendarGone(TimeTreeConnectionError):
+    """The calendar was deleted, or the account is no longer a member."""
+
+
 class TimeTreeWriteRejected(TimeTreeError):
     """TimeTree refused to save a change. Nothing was changed."""
 
@@ -230,7 +234,7 @@ class TimeTreeClient:
                     if resp.status in (401, 403) or code == API_ERROR_SESSION_REJECTED:
                         raise TimeTreeSessionExpired(f"HTTP {resp.status} code {code}")
                     if code == API_ERROR_CALENDAR_NOT_FOUND:
-                        raise TimeTreeConnectionError("no access to this calendar (any more)")
+                        raise TimeTreeCalendarGone("no access to this calendar (any more)")
                     # Deliberately no response body: it could contain calendar
                     # content and would end up in logs / repair issues.
                     raise TimeTreeConnectionError(f"HTTP {resp.status} for {path.split('?')[0]}")
@@ -405,6 +409,14 @@ class TimeTreeClient:
     async def async_delete_event(self, calendar_id: int, event_uuid: str) -> None:
         """Delete an event."""
         await self._write("DELETE", f"/calendar/{calendar_id}/event/{quote(event_uuid, safe='')}", None)
+
+    async def async_add_comment(
+        self, calendar_id: int, event_uuid: str, comment_id: str, content: str
+    ) -> None:
+        """Post a comment. ``comment_id`` is chosen by the caller (32 hex digits)."""
+        path = f"/calendar/{calendar_id}/event/{quote(event_uuid, safe='')}/activity"
+        body = {"id": comment_id, "attachment": {"content": content}, "silent": False}
+        await self._write("POST", path, body)
 
     async def async_sync_events(self, calendar_id: int, since: int | None) -> SyncResult:
         """Fetch one page of the event sync feed.

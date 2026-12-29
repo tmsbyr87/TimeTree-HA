@@ -10,6 +10,7 @@ from custom_components.timetree.api import (
     TimeTreeClient,
     TimeTreeConnectionError,
     TimeTreeAuthError,
+    TimeTreeCalendarGone,
     TimeTreeInvalidCredentials,
     TimeTreeRateLimited,
     TimeTreeSessionExpired,
@@ -105,7 +106,7 @@ async def test_expired_session_raises(session):
     [
         # real answer to an unknown session id (checked 2026-12-29)
         ({"error": {"code": -493, "message": "failed to api request", "params": {}}}, TimeTreeSessionExpired),
-        ({"error": {"code": -425}}, TimeTreeConnectionError),
+        ({"error": {"code": -425}}, TimeTreeCalendarGone),
         ({"error": {"code": -1}}, TimeTreeConnectionError),
         (["unexpected"], TimeTreeConnectionError),
     ],

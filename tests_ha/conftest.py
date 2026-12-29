@@ -16,6 +16,7 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.timetree.api import (
     SyncResult,
+    TimeTreeCalendarGone,
     TimeTreeCalendarInfo,
     TimeTreeLabel,
     TimeTreeSessionExpired,
@@ -89,6 +90,8 @@ class FakeClient:
         FakeClient.sync_calls.append((calendar_id, self._session_id))
         if self._session_id != FakeClient.valid_session:
             raise TimeTreeSessionExpired("expired")
+        if calendar_id in FakeClient.gone:
+            raise TimeTreeCalendarGone("gone")
         return SyncResult(events=[_event(f"{calendar_id}-1", f"Event {calendar_id}")], since=1, has_more=False)
 
     activity_calls = 0
@@ -107,6 +110,7 @@ class FakeClient:
             {"id": "c1", "type": 0, "author_id": 901, "created_at": 1_790_000_000_000,
              "attachment": {"content": f"Comment on {event_uuid}"}},
             {"id": "h1", "type": 3, "author_id": 901, "attachment": {"content": "history"}},
+            *FakeClient.comments,
         ]
 
     # ---- writing ----
@@ -134,6 +138,16 @@ class FakeClient:
     async def async_delete_event(self, calendar_id: int, uid: str) -> None:
         await self._write("delete", calendar_id, uid)
 
+    comments: list[dict] = []
+    gone: set[int] = set()
+
+    async def async_add_comment(self, calendar_id: int, uid: str, comment_id: str, content: str) -> None:
+        FakeClient.comments.append(
+            {"id": comment_id, "type": 0, "author_id": 901, "created_at": 1_790_000_100_000,
+             "attachment": {"content": content}}
+        )
+        await self._write("comment", calendar_id, uid, content)
+
     async def async_get_labels(self, calendar_id: int) -> dict:
         return dict(FakeClient.labels)
 
@@ -150,6 +164,8 @@ def fake_client():
     FakeClient.activity_error = None
     FakeClient.sync_calls = []
     FakeClient.writes = []
+    FakeClient.comments = []
+    FakeClient.gone = set()
     FakeClient.write_error = None
     with (
         patch("custom_components.timetree.coordinator.TimeTreeClient", FakeClient),
