@@ -2,6 +2,18 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/). Detailed notes in English and German are on the [releases page](https://github.com/tmsbyr87/TimeTree-HA/releases).
 
+## [1.9.0] – unreleased
+
+### Added
+- Participants and reminders when creating and editing events, on the card and in `timetree.create_event` / `timetree.update_event`.
+- Week view: move an event to another day by dragging, with undo.
+- Write TimeTree comments in the event details, action `timetree.add_comment`.
+- TimeTree memos with checklists below the calendar (`show_memos`) and as a sensor (disabled by default).
+- Repair notice when a calendar was deleted or is no longer shared with you.
+
+### Fixed
+- A calendar you lost access to no longer keeps the others from loading after a restart.
+
 ## [1.8.0] – 2026-12-29
 
 ### Added
@@ -107,6 +119,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 
 Versions 1.0 to 1.2.1 had no tagged releases: calendar integration (1.0), dashboard card with visual editor (1.1), labels, filters and event details (1.2).
 
+[1.9.0]: https://github.com/tmsbyr87/TimeTree-HA/compare/v1.8.0...v1.9.0
 [1.8.0]: https://github.com/tmsbyr87/TimeTree-HA/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/tmsbyr87/TimeTree-HA/compare/v1.6.7...v1.7.0
 [1.6.7]: https://github.com/tmsbyr87/TimeTree-HA/compare/v1.6.6...v1.6.7

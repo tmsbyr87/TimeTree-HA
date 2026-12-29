@@ -63,7 +63,7 @@ TimeTree retired its public API on 22 December 2023, and there is no official Ho
 | Note · Location | `description` · `location` |
 | Deleted event | Removed on next refresh |
 | Birthday of a member | Optional all-day event, see *Configure* |
-| Memo | Not imported |
+| Memo | Card option `show_memos` and a sensor, not an event |
 
 ## Prerequisites
 
@@ -140,7 +140,9 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 - **Readable at a glance** — *Today* / *Tomorrow* labels, the running event highlighted with *Now*, all-day events first, locations and (optionally) descriptions.
 - **Your TimeTree labels** — colours and names come straight from TimeTree. Show them on each event, filter the card to selected labels in the editor, or switch on the **chip bar** so anyone can toggle labels right on the card (remembered per device).
 - **Four views** — *Agenda* (the next days), *Today & tomorrow* (two columns on wide cards, past events dimmed), *Week* (Monday–Sunday with coloured bars, multi-day events run across the days, buttons to change the week; ideal for a wall tablet) and *Month* (grid with navigation; tap a day to see its events). Switch on **tabs** and everyone can change the view right on the card; the choice is remembered per device.
-- **Create and edit events** — tap **+** or a free spot in the week. Type the way you talk (*Dentist Friday 9:15*) and take the suggested day and time with one tap; labels are one tap as well. Events that do not repeat can be changed and deleted from their detail sheet. Needs *Create and edit events* in the integration's options (see [below](#creating-and-editing-events)). Creating works with any calendar that supports it.
+- **Create and edit events** — tap **+** or a free spot in the week. Type the way you talk (*Dentist Friday 9:15*) and take the suggested day and time with one tap; labels, participants and reminders are one tap as well. In the week view, **drag an event to another day** (on a touchscreen: hold, then drag), with undo. Events that do not repeat can be changed and deleted from their detail sheet. Needs *Create and edit events* in the integration's options (see [below](#creating-and-editing-events)). Creating works with any calendar that supports it.
+- **Comments** — read and write TimeTree comments right in the event details.
+- **Memos** — switch on `show_memos` to see your TimeTree memos and their checklists below the calendar.
 - **Made for the wall** — add a `weather_entity` to see the forecast next to the days, `calendar_filter` and `person_filter` to show one calendar or one family member's events (they work together with the label chips), and `auto_return` so the card goes back to today when nobody touches it.
 - **Event details** — tapping an event opens a clean detail sheet: date, time and duration, location (opens in Maps), label, notes with clickable links, calendar, the event's **TimeTree comments** and a hint when the event has photos. No entity history graphs.
 - **Localised** — German and English, date/time formats follow your Home Assistant locale.
@@ -169,6 +171,7 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 | `calendar_filter` | `false` | Chips to show one calendar only, for cards with several calendars; the label chips then show that calendar's labels |
 | `person_filter` | `false` | Chips to show one person's events only (TimeTree calendars) |
 | `auto_return` | `0` | Minutes without a touch until the card returns to the current week or month; `0` = never |
+| `show_memos` | `false` | TimeTree memos below the calendar, pinned ones first |
 | `show_sync` | `true` | *Updated 3 min ago* and a refresh button in the header (TimeTree calendars) |
 | `tap_action` | `dialog` | `dialog` (detail sheet), `more-info` (entity dialog), `none` |
 | `accent_color` | theme primary | Any CSS colour, e.g. `#2ecc84` |
@@ -220,11 +223,13 @@ data:
   entity_id: calendar.family
   summary: Take out the bins
   label: Household          # name or id, optional
+  people: [Anna]            # members of the calendar, optional
+  reminders: [30]           # minutes before the start, optional
   start_date_time: "2027-01-12 18:00:00"
   end_date_time: "2027-01-12 18:15:00"
 ```
 
-`timetree.update_event` and `timetree.delete_event` take the event's `uid`. `calendar.create_event` works as well.
+`timetree.update_event` and `timetree.delete_event` take the event's `uid`, and `timetree.add_comment` posts a comment. `calendar.create_event` works as well.
 
 - **Recurring events** can be created from Home Assistant's calendar, but only changed in the TimeTree app.
 - If TimeTree does not confirm a change, the integration looks whether it was saved instead of sending it again, so no event is created twice. Only if that stays unclear you are asked to check.
@@ -238,6 +243,7 @@ Every selected calendar becomes a device with these entities (Home Assistant der
 | `calendar.<name>` | ✅ | The whole calendar — works with every calendar card and the calendar trigger |
 | `sensor.<name>_events_today` | ✅ | Number of events today; the events (time, location, label) as `events` attribute |
 | `sensor.<name>_next_event` | ✅ | Start of the next event (timestamp) with summary, location and label as attributes |
+| `sensor.<name>_memos` | ❌ | Number of memos; their texts and checklists as `memos` attribute |
 | `sensor.<name>_last_sync` | ✅ (diagnostic) | When TimeTree was last synced successfully – e.g. alert if nothing synced for an hour |
 | `calendar.<name>_<label>` | ➖ | One calendar per TimeTree label, e.g. only *Kids* or *Work*. Disabled by default — enable the ones you want to automate on. New labels appear automatically. |
 
@@ -339,7 +345,9 @@ actions:
 
 Mit der Aktion `timetree.get_event_details` holen Automationen einen Termin samt Kommentaren. Weitere Kalender und das Aktualisierungsintervall lassen sich später über **Konfigurieren** ändern; bestehende Einträge aus Version 1.3 oder älter werden automatisch übernommen, die Entitäts-ID bleibt gleich.
 
-**Termine anlegen:** Unter **Konfigurieren** „Termine anlegen und bearbeiten“ einschalten. Danach auf der Karte **+** oder einen freien Tag antippen, z. B. „Fußball morgen 17:30“ eintippen, Vorschlag übernehmen, Label wählen, speichern. Ändern und Löschen geht im Termin (Serientermine nur in der TimeTree-App). Änderungen sehen alle Mitglieder des Kalenders. Für Automationen gibt es `timetree.create_event`, `timetree.update_event` und `timetree.delete_event`.
+**Termine anlegen:** Unter **Konfigurieren** „Termine anlegen und bearbeiten“ einschalten. Danach auf der Karte **+** oder einen freien Tag antippen, z. B. „Fußball morgen 17:30“ eintippen, Vorschlag übernehmen, Label wählen, speichern. Teilnehmer und Erinnerung lassen sich gleich mit auswählen. In der Wochenansicht verschiebt man Termine per Ziehen auf einen anderen Tag (am Touchscreen erst gedrückt halten), mit „Rückgängig“. Ändern, Löschen und Kommentieren geht im Termin (Serientermine ändern nur in der TimeTree-App). Änderungen sehen alle Mitglieder des Kalenders. Für Automationen gibt es `timetree.create_event`, `timetree.update_event` und `timetree.delete_event`.
+
+**Memos:** Mit `show_memos` zeigt die Karte eure TimeTree-Memos samt Checklisten unter dem Kalender.
 
 **Fürs Wandtablet:** Wetter neben den Tagen (`weather_entity`), Kalender- und Personen-Filter (`calendar_filter`, `person_filter`) und automatische Rückkehr zu heute (`auto_return`).
 
