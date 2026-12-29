@@ -7,7 +7,7 @@
   <img src="https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Ftmsbyr87%2FTimeTree-HA%2Fmain%2Fcustom_components%2Ftimetree%2Fmanifest.json&query=%24.version&label=Version&style=for-the-badge&color=purple" alt="Version">
   <img src="https://img.shields.io/badge/Home%20Assistant-min.%202024.12-41BDF5?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Minimum Home Assistant 2024.12">
   <img src="https://img.shields.io/badge/Tested%20with-HA%202026.12-2ECC84?style=for-the-badge&logo=homeassistant&logoColor=white" alt="Tested with Home Assistant 2026.12">
-  <a href="https://github.com/tmsbyr87/TimeTree-HA/stargazers"><img src="https://img.shields.io/github/stars/tmsbyr87/TimeTree-HA?style=for-the-badge&label=Stars&color=yellow" alt="Stars"></a>
+  <a href="https://github.com/tmsbyr87/TimeTree-HA"><img src="https://img.shields.io/github/stars/tmsbyr87/TimeTree-HA?style=for-the-badge&label=Stars&color=yellow" alt="Stars"></a>
   <a href="https://github.com/tmsbyr87/TimeTree-HA/commits/main"><img src="https://img.shields.io/github/last-commit/tmsbyr87/TimeTree-HA?style=for-the-badge&label=Updated" alt="Last commit"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/tmsbyr87/TimeTree-HA?style=for-the-badge&color=green" alt="License"></a>
 </p>
@@ -17,11 +17,11 @@
 </p>
 
 <p align="center">
-  Bring your shared <a href="https://timetreeapp.com">TimeTree</a> calendar into <a href="https://www.home-assistant.io">Home Assistant</a> — sign in once, and every family event shows up as a native <code>calendar</code> entity you can put on dashboards and use in automations.
+  Bring your shared <a href="https://timetreeapp.com">TimeTree</a> calendar into <a href="https://www.home-assistant.io">Home Assistant</a> — sign in once, and every family event shows up as a native <code>calendar</code> entity, on a dashboard card made for phones and wall tablets, and in your automations. Add and move events right from Home Assistant, if you like.
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/today-tomorrow-tablet.png" alt="TimeTree card in Home Assistant: today &amp; tomorrow" width="760" />
+  <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/memos.png" alt="TimeTree card in Home Assistant: week view with weather and memos" width="860" />
 </p>
 
 ## Features at a glance
@@ -33,11 +33,12 @@
 | 🏷️ **Your labels** | Colours and names from TimeTree; optional calendar per label for automations |
 | 📊 **Sensors** | *Events today* and *Next event*, ready for dashboards and templates |
 | 🔔 **TimeTree reminders** | The alerts you set in TimeTree fire a `timetree_reminder` event – with a ready-made blueprint for push and voice |
-| 💬 **Comments & details** | Event comments in the card's detail sheet and via the `timetree.get_event_details` action |
-| ✍️ **Add events right on the card** | Tap a day, type *Football tomorrow 17:30*, pick a label, done. Edit and delete too – opt-in, saved in TimeTree for everyone |
-| 🗓️ **Dashboard card** | Agenda, *Today & tomorrow*, week and month view, tabs, weather, person filter, label chips – responsive, light & dark |
+| 💬 **Comments** | Read and write TimeTree comments in the event details and in automations |
+| 🗓️ **Dashboard card** | Agenda, *Today & tomorrow*, week and month view, tabs, filters by calendar, label and person – responsive, light & dark |
+| ✍️ **Add events right on the card** | Tap a day, type *Football tomorrow 17:30*, pick label, people and reminder, done. Drag events to another day. Opt-in, saved in TimeTree for everyone |
+| 🖼️ **Made for the wall** | Weather next to the days, memos and checklists, automatic return to today – and 🎆 fireworks on New Year's Eve |
 | 🔄 **Always current** | Refresh interval of your choice (5–120 min), card updates right after each sync, refresh button, *last sync* sensor |
-| 🛟 **Built to last** | Diagnostics without personal data, a repair notice if TimeTree changes its API, request limits that protect your account |
+| 🛟 **Built to last** | Diagnostics without personal data, repair notices if TimeTree changes its API or a calendar is no longer shared with you, request limits that protect your account |
 
 ## Why this exists
 
@@ -50,6 +51,7 @@ TimeTree retired its public API on 22 December 2023, and there is no official Ho
 - **Sign in once** — e-mail and password go into the config flow; the resulting session cookie is reused for every refresh and renewed automatically when it expires. If renewal fails, Home Assistant opens a re-authentication dialog.
 - **Incremental sync** — after the first full load only *changes* are fetched (`since` cursor), so a short refresh interval costs almost nothing.
 - **Real recurrence handling** — `RRULE` / `EXDATE` series are expanded with the same [`ical`](https://github.com/allenporter/ical) library Home Assistant's own Local Calendar uses. Modified single occurrences and cancelled dates render correctly.
+- **Careful with your data** — writing is off by default. Changes are sent once and looked up if the answer gets lost, so nothing is created twice.
 - **Time zones done right** — timed events keep their TimeTree time zone; all-day events become proper date-only events with an exclusive end, exactly as the Calendar entity expects.
 - **Resilient** — one malformed event is logged and skipped; it never takes the whole calendar down.
 - **Branded** — the calendar entity carries the TimeTree icon, served by the integration itself (no `www/` copying).
@@ -69,15 +71,15 @@ TimeTree retired its public API on 22 December 2023, and there is no official Ho
 
 - **Home Assistant 2024.12** or later. This release was tested with **2026.12**; older versions should work but are not tested.
 - A TimeTree account with **e-mail/password login** (social logins are not supported by the web endpoints this integration uses)
-- [HACS](https://hacs.xyz) for one-click installation and updates *(optional — manual install works too)*
+- [HACS](https://hacs.xyz) or Home Assistant's Marketplace for one-click installation and updates *(optional — manual install works too)*
 
 ## Installation
 
-### HACS (recommended)
+### HACS or Marketplace (recommended)
 
-TimeTree is part of the HACS default store — no custom repository needed:
+TimeTree is part of the HACS default store — no custom repository needed. If your Home Assistant has the built-in **Marketplace**, use that instead of HACS:
 
-1. Open **HACS** and search for **TimeTree**
+1. Open **HACS** or the **Marketplace** and search for **TimeTree**
 2. Click **Download**
 3. Restart Home Assistant
 
@@ -141,10 +143,10 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 - **Your TimeTree labels** — colours and names come straight from TimeTree. Show them on each event, filter the card to selected labels in the editor, or switch on the **chip bar** so anyone can toggle labels right on the card (remembered per device).
 - **Four views** — *Agenda* (the next days), *Today & tomorrow* (two columns on wide cards, past events dimmed), *Week* (Monday–Sunday with coloured bars, multi-day events run across the days, buttons to change the week; ideal for a wall tablet) and *Month* (grid with navigation; tap a day to see its events). Switch on **tabs** and everyone can change the view right on the card; the choice is remembered per device.
 - **Create and edit events** — tap **+** or a free spot in the week. Type the way you talk (*Dentist Friday 9:15*) and take the suggested day and time with one tap; labels, participants and reminders are one tap as well. In the week view, **drag an event to another day** (on a touchscreen: hold, then drag), with undo. Events that do not repeat can be changed and deleted from their detail sheet. Needs *Create and edit events* in the integration's options (see [below](#creating-and-editing-events)). Creating works with any calendar that supports it.
-- **Comments** — read and write TimeTree comments right in the event details.
 - **Memos** — switch on `show_memos` to see your TimeTree memos and their checklists below the calendar.
-- **Made for the wall** — add a `weather_entity` to see the forecast next to the days, `calendar_filter` and `person_filter` to show one calendar or one family member's events (they work together with the label chips), and `auto_return` so the card goes back to today when nobody touches it.
-- **Event details** — tapping an event opens a clean detail sheet: date, time and duration, location (opens in Maps), label, notes with clickable links, calendar, the event's **TimeTree comments** and a hint when the event has photos. No entity history graphs.
+- **Made for the wall** — add a `weather_entity` to see the forecast next to the days, `calendar_filter` and `person_filter` to show one calendar or one family member's events (they work together with the label chips), and `auto_return` so the card goes back to today when nobody touches it. See the [example](#example-wall-tablet).
+- **Happy New Year** — on 31 December the card counts down to midnight and celebrates with fireworks 🎆. Not your thing? `new_year: false`.
+- **Event details** — tapping an event opens a clean detail sheet: date, time and duration, location (opens in Maps), label, notes with clickable links, participants, reminders, calendar, the event's **TimeTree comments** (with *Create and edit events* you can write some, too) and a hint when the event has photos. No entity history graphs.
 - **Localised** — German and English, date/time formats follow your Home Assistant locale.
 
 <p align="center">
@@ -188,13 +190,29 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 | `empty_text` | — | Custom text when nothing is coming up |
 | `colors` | built-in palette | Per-entity colours for calendars without labels, e.g. `["#2ecc84", "#3b82f6"]` |
 
+#### Example: wall tablet
+
+```yaml
+type: custom:timetree-card
+entities:
+  - calendar.family
+  - calendar.childrens_activities
+view: week
+weather_entity: weather.home
+calendar_filter: true
+person_filter: true
+show_memos: true
+auto_return: 5      # minutes
+```
+
+#### Example: phone or desktop
+
 ```yaml
 type: custom:timetree-card
 entities:
   - calendar.family
 title: Family calendar
 icon: mdi:calendar-heart
-weather_entity: weather.home   # optional
 view: agenda        # agenda | today | week | month
 tabs: true          # let everyone switch views on the card
 days: 7
@@ -207,10 +225,6 @@ tap_action: dialog
 Labels are read from the calendar entity's `labels` attribute (TimeTree calendars only); events are fetched from `/api/timetree/events/<entity>` so each one carries its label. Other calendar integrations fall back to Home Assistant's standard calendar API and simply have no labels.
 
 > Running Lovelace in YAML mode? Add `/timetree_card/timetree-card.js` as a *module* resource yourself — the integration logs the exact URL at startup.
-
-<p align="center">
-  <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/memos.png" alt="Week view with weather and TimeTree memos" width="100%" />
-</p>
 
 ## Creating and editing events
 
@@ -234,7 +248,14 @@ data:
   end_date_time: "2027-01-12 18:15:00"
 ```
 
-`timetree.update_event` and `timetree.delete_event` take the event's `uid`, and `timetree.add_comment` posts a comment. `calendar.create_event` works as well.
+| Action | What it does |
+| --- | --- |
+| `timetree.create_event` | Creates an event, with label, people and reminders. Returns its `uid` on request |
+| `timetree.update_event` | Changes the given fields of the event with this `uid`, the rest stays as it is |
+| `timetree.delete_event` | Deletes the event with this `uid` |
+| `timetree.add_comment` | Posts a comment on an event, also on recurring ones |
+
+Home Assistant's own `calendar.create_event` works as well, without label, people and reminders.
 
 - **Recurring events** can be created from Home Assistant's calendar, but only changed in the TimeTree app.
 - If TimeTree does not confirm a change, the integration looks whether it was saved instead of sending it again, so no event is created twice. Only if that stays unclear you are asked to check.
@@ -334,8 +355,11 @@ actions:
 | *TimeTree is rate-limiting login attempts* | Wait a few minutes — TimeTree throttles repeated sign-ins |
 | Entity turns `unavailable` | Check **Settings → System → Logs** for `timetree`; a re-auth prompt appears if the session could not be renewed |
 | *This TimeTree account is already configured* | Add further calendars via **Configure** on the existing entry instead of adding the integration again |
-| An event is missing | Memos and birthday entries are intentionally skipped; anything else, open an issue with the log line `Skipping TimeTree event …` |
-| Repair notice *TimeTree changed its web API* | TimeTree answered several times with an unknown format – check HACS for an update; the calendar keeps its last known events meanwhile |
+| An event is missing | Birthdays are an option under **Configure**, memos are shown on the card with `show_memos`; for anything else, open an issue with the log line `Skipping TimeTree event …` |
+| Repair notice *TimeTree changed its web API* | TimeTree answered several times with an unknown format – check HACS or the Marketplace for an update; the calendar keeps its last known events meanwhile |
+| Repair notice *No access to …* | The calendar was deleted or is no longer shared with you. Deselect it under **Configure**, or have it shared again |
+| No **+** button on the card | Switch on *Create and edit events* under **Configure**, and check that `show_add` is not `false` |
+| New card options are missing after an update | Restart Home Assistant and reload the page once |
 | A label is missing in the blueprint's list | Enable that label's calendar first (**Settings → Devices & services → TimeTree**), or type the label name instead |
 | Comments show *Too many requests* | The card protects your TimeTree account with a request limit – wait a minute |
 
@@ -344,23 +368,23 @@ actions:
 <details>
 <summary><strong>🇩🇪 Kurzanleitung auf Deutsch</strong></summary>
 
-**Installation:** HACS öffnen → nach **TimeTree** suchen → herunterladen → Home Assistant neu starten. Ein benutzerdefiniertes Repository ist nicht mehr nötig.
+**Installation:** HACS oder den **Marketplace** von Home Assistant öffnen → nach **TimeTree** suchen → herunterladen → Home Assistant neu starten. Ein benutzerdefiniertes Repository ist nicht mehr nötig.
 
 **Einrichtung:** Einstellungen → Geräte & Dienste → Integration hinzufügen → **TimeTree** → E-Mail und Passwort eingeben → Kalender ankreuzen (mehrere möglich). Pro Kalender entsteht eine `calendar.*`-Entität, die sich wie jeder andere HA-Kalender verwenden lässt. Dazu kommen die Sensoren „Termine heute“ und „Nächster Termin“ sowie (deaktiviert) je ein Kalender pro TimeTree-Label. In TimeTree gesetzte Erinnerungen lösen das Ereignis `timetree_reminder` aus; der mitgelieferte Blueprint „TimeTree reminder“ macht daraus Push-Nachrichten oder Sprachansagen. **Aktualität:** TimeTree bietet kein Push – die Integration fragt im einstellbaren Intervall ab (5–120 Minuten, Standard 15, unter **Konfigurieren**). Die Karte lädt direkt nach jedem Abgleich nach, zeigt „vor 3 Min.“ und hat einen Aktualisieren-Knopf; der Sensor „Letzte Synchronisierung“ zeigt den letzten erfolgreichen Abgleich.
 
 Mit der Aktion `timetree.get_event_details` holen Automationen einen Termin samt Kommentaren. Weitere Kalender und das Aktualisierungsintervall lassen sich später über **Konfigurieren** ändern; bestehende Einträge aus Version 1.3 oder älter werden automatisch übernommen, die Entitäts-ID bleibt gleich.
 
-**Termine anlegen:** Unter **Konfigurieren** „Termine anlegen und bearbeiten“ einschalten. Danach auf der Karte **+** oder einen freien Tag antippen, z. B. „Fußball morgen 17:30“ eintippen, Vorschlag übernehmen, Label wählen, speichern. Teilnehmer und Erinnerung lassen sich gleich mit auswählen. In der Wochenansicht verschiebt man Termine per Ziehen auf einen anderen Tag (am Touchscreen erst gedrückt halten), mit „Rückgängig“. Ändern, Löschen und Kommentieren geht im Termin (Serientermine ändern nur in der TimeTree-App). Änderungen sehen alle Mitglieder des Kalenders. Für Automationen gibt es `timetree.create_event`, `timetree.update_event` und `timetree.delete_event`.
+**Termine anlegen:** Unter **Konfigurieren** „Termine anlegen und bearbeiten“ einschalten. Danach auf der Karte **+** oder einen freien Tag antippen, z. B. „Fußball morgen 17:30“ eintippen, Vorschlag übernehmen, Label wählen, speichern. Teilnehmer und Erinnerung lassen sich gleich mit auswählen. In der Wochenansicht verschiebt man Termine per Ziehen auf einen anderen Tag (am Touchscreen erst gedrückt halten), mit „Rückgängig“. Ändern, Löschen und Kommentieren geht im Termin (Serientermine ändern nur in der TimeTree-App). Änderungen sehen alle Mitglieder des Kalenders. Für Automationen gibt es `timetree.create_event`, `timetree.update_event`, `timetree.delete_event` und `timetree.add_comment`.
 
 **Memos:** Mit `show_memos` zeigt die Karte eure TimeTree-Memos samt Checklisten unter dem Kalender.
 
-**Fürs Wandtablet:** Wetter neben den Tagen (`weather_entity`), Kalender- und Personen-Filter (`calendar_filter`, `person_filter`) und automatische Rückkehr zu heute (`auto_return`).
+**Fürs Wandtablet:** Wetter neben den Tagen (`weather_entity`), Kalender- und Personen-Filter (`calendar_filter`, `person_filter`) und automatische Rückkehr zu heute (`auto_return`). An Silvester zählt die Karte bis Mitternacht herunter und feiert mit Feuerwerk 🎆 (abschaltbar mit `new_year: false`).
 
 **Karte:** Die mitgelieferte Karte *TimeTree Agenda* erscheint nach dem Neustart automatisch in der Kartenauswahl – mit den Ansichten Agenda, Heute & Morgen, Woche (Montag bis Sonntag mit farbigen Balken) und Monat (optional per Reiter umschaltbar), Label-Filter und Detail-Dialog mit Kommentaren. Hell/dunkel, Handy, Tablet und Desktop.
 
 **Erinnerungen:** Labels im Blueprint per Liste auswählen (dazu den Label-Kalender einmal aktivieren) oder den Namen eintippen – es sind immer die eigenen Labels aus TimeTree.
 
-**Hinweis:** Die Integration nutzt die interne Web-Schnittstelle von TimeTree, weil die offizielle API 2023 abgeschaltet wurde. Ändert TimeTree diese Schnittstelle, kann die Integration bis zu einem Update ausfallen. Memos und Geburtstage werden nicht übernommen.
+**Hinweis:** Die Integration nutzt die interne Web-Schnittstelle von TimeTree, weil die offizielle API 2023 abgeschaltet wurde. Ändert TimeTree diese Schnittstelle, kann die Integration bis zu einem Update ausfallen. Geburtstage der Mitglieder lassen sich unter **Konfigurieren** einblenden.
 
 </details>
 
