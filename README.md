@@ -34,7 +34,7 @@
 | 📊 **Sensors** | *Events today* and *Next event*, ready for dashboards and templates |
 | 🔔 **TimeTree reminders** | The alerts you set in TimeTree fire a `timetree_reminder` event – with a ready-made blueprint for push and voice |
 | 💬 **Comments & details** | Event comments in the card's detail sheet and via the `timetree.get_event_details` action |
-| 🗓️ **Dashboard card** | Agenda, *Today & tomorrow* and month view, tabs, label chips – responsive, light & dark |
+| 🗓️ **Dashboard card** | Agenda, *Today & tomorrow*, week and month view, tabs, label chips – responsive, light & dark |
 | 🔄 **Always current** | Refresh interval of your choice (5–120 min), card updates right after each sync, refresh button, *last sync* sensor |
 | 🛟 **Built to last** | Diagnostics without personal data, a repair notice if TimeTree changes its API, request limits that protect your account |
 
@@ -119,6 +119,9 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
   <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/month-desktop.png" alt="Month view with tabs and label chips" width="100%" />
 </p>
 <p align="center">
+  <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/week-desktop.png" alt="Week view, Monday to Sunday" width="100%" />
+</p>
+<p align="center">
   <img src="https://raw.githubusercontent.com/tmsbyr87/TimeTree-HA/main/assets/screenshots/card/today-tomorrow-tablet.png" alt="Today &amp; tomorrow view on a tablet" width="100%" />
 </p>
 <p align="center">
@@ -132,7 +135,7 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 - **Works with any calendar** — not just TimeTree. Add several `calendar.*` entities; each gets its own colour.
 - **Readable at a glance** — *Today* / *Tomorrow* labels, the running event highlighted with *Now*, all-day events first, locations and (optionally) descriptions.
 - **Your TimeTree labels** — colours and names come straight from TimeTree. Show them on each event, filter the card to selected labels in the editor, or switch on the **chip bar** so anyone can toggle labels right on the card (remembered per device).
-- **Three views** — *Agenda* (the next days), *Today & tomorrow* (two columns on wide cards, past events dimmed) and *Month* (grid with navigation; tap a day to see its events). Switch on **tabs** and everyone can change the view right on the card; the choice is remembered per device.
+- **Four views** — *Agenda* (the next days), *Today & tomorrow* (two columns on wide cards, past events dimmed), *Week* (Monday–Sunday with coloured bars, multi-day events run across the days, buttons to change the week; ideal for a wall tablet) and *Month* (grid with navigation; tap a day to see its events). Switch on **tabs** and everyone can change the view right on the card; the choice is remembered per device.
 - **Event details** — tapping an event opens a clean detail sheet: date, time and duration, location (opens in Maps), label, notes with clickable links, calendar, the event's **TimeTree comments** and a hint when the event has photos. No entity history graphs.
 - **Localised** — German and English, date/time formats follow your Home Assistant locale.
 
@@ -152,7 +155,7 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 | `days` | `7` | How many days ahead to show (1–60) |
 | `max_events` | `30` | Cap on listed events; the rest is summarised as “+ n more” |
 | `layout` | `auto` | `auto` (list ↔ columns by width), `list`, or `columns` |
-| `view` | `agenda` | `agenda`, `today` (today & tomorrow) or `month` |
+| `view` | `agenda` | `agenda`, `today` (today & tomorrow), `week` or `month`. The week starts on Monday unless you set another first day in your Home Assistant profile |
 | `tabs` | `false` | Tab bar to switch views on the card |
 | `show_comments` | `true` | Load TimeTree comments in the detail sheet |
 | `show_sync` | `true` | *Updated 3 min ago* and a refresh button in the header (TimeTree calendars) |
@@ -176,7 +179,7 @@ entities:
   - calendar.family
 title: Family calendar
 icon: mdi:calendar-heart
-view: agenda        # agenda | today | month
+view: agenda        # agenda | today | week | month
 tabs: true          # let everyone switch views on the card
 days: 7
 label_filter: true
@@ -299,7 +302,7 @@ actions:
 
 Mit der Aktion `timetree.get_event_details` holen Automationen einen Termin samt Kommentaren. Weitere Kalender und das Aktualisierungsintervall lassen sich später über **Konfigurieren** ändern; bestehende Einträge aus Version 1.3 oder älter werden automatisch übernommen, die Entitäts-ID bleibt gleich.
 
-**Karte:** Die mitgelieferte Karte *TimeTree Agenda* erscheint nach dem Neustart automatisch in der Kartenauswahl – mit den Ansichten Agenda, Heute & Morgen und Monat (optional per Reiter umschaltbar), Label-Filter und Detail-Dialog mit Kommentaren. Hell/dunkel, Handy, Tablet und Desktop.
+**Karte:** Die mitgelieferte Karte *TimeTree Agenda* erscheint nach dem Neustart automatisch in der Kartenauswahl – mit den Ansichten Agenda, Heute & Morgen, Woche (Montag bis Sonntag mit farbigen Balken) und Monat (optional per Reiter umschaltbar), Label-Filter und Detail-Dialog mit Kommentaren. Hell/dunkel, Handy, Tablet und Desktop.
 
 **Erinnerungen:** Labels im Blueprint per Liste auswählen (dazu den Label-Kalender einmal aktivieren) oder den Namen eintippen – es sind immer die eigenen Labels aus TimeTree.
 

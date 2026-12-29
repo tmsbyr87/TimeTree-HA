@@ -10,7 +10,7 @@
  * editor based on <ha-form>, so the card can be configured without YAML.
  */
 
-const CARD_VERSION = "1.6.6";
+const CARD_VERSION = "1.7.0";
 const CARD_TAG = "timetree-card";
 const EDITOR_TAG = "timetree-card-editor";
 const REFRESH_MS = 15 * 60 * 1000;
@@ -26,9 +26,10 @@ const STRINGS = {
     when: "Wann", where: "Wo", label: "Label", calendar: "Kalender", notes: "Notizen",
     allLabels: "Alle", noLabel: "Ohne Label", days: (n) => `${n} Tage`, day: "1 Tag",
     hours: (h) => `${h} Std.`, minutes: (m) => `${m} Min.`, running: "läuft gerade",
-    viewAgenda: "Agenda", viewToday: "Heute & Morgen", viewMonth: "Monat", free: "Keine Termine",
-    viewAgendaShort: "Agenda", viewTodayShort: "2 Tage", viewMonthShort: "Monat",
+    viewAgenda: "Agenda", viewToday: "Heute & Morgen", viewWeek: "Woche", viewMonth: "Monat", free: "Keine Termine",
+    viewAgendaShort: "Agenda", viewTodayShort: "2 Tage", viewWeekShort: "Woche", viewMonthShort: "Monat",
     prev: "Vorheriger Monat", next: "Nächster Monat", goToday: "Heute",
+    prevWeek: "Vorherige Woche", nextWeek: "Nächste Woche",
     comments: "Kommentare", commentsLoading: "Lade Kommentare …", commentsError: "Kommentare nicht verfügbar",
     refresh: "Jetzt bei TimeTree aktualisieren", justNow: "gerade eben", syncedTitle: (t) => `Zuletzt synchronisiert: ${t}`,
     photos: (n) => (n === 1 ? "1 Foto" : `${n} Fotos`), photosHint: "in der TimeTree-App ansehen", media: "Fotos",
@@ -41,9 +42,10 @@ const STRINGS = {
     when: "When", where: "Where", label: "Label", calendar: "Calendar", notes: "Notes",
     allLabels: "All", noLabel: "No label", days: (n) => `${n} days`, day: "1 day",
     hours: (h) => `${h} h`, minutes: (m) => `${m} min`, running: "in progress",
-    viewAgenda: "Agenda", viewToday: "Today & tomorrow", viewMonth: "Month", free: "No events",
-    viewAgendaShort: "Agenda", viewTodayShort: "2 days", viewMonthShort: "Month",
+    viewAgenda: "Agenda", viewToday: "Today & tomorrow", viewWeek: "Week", viewMonth: "Month", free: "No events",
+    viewAgendaShort: "Agenda", viewTodayShort: "2 days", viewWeekShort: "Week", viewMonthShort: "Month",
     prev: "Previous month", next: "Next month", goToday: "Today",
+    prevWeek: "Previous week", nextWeek: "Next week",
     comments: "Comments", commentsLoading: "Loading comments …", commentsError: "Comments unavailable",
     refresh: "Refresh from TimeTree now", justNow: "just now", syncedTitle: (t) => `Last synced: ${t}`,
     photos: (n) => (n === 1 ? "1 photo" : `${n} photos`), photosHint: "view them in the TimeTree app", media: "Photos",
@@ -71,12 +73,14 @@ const DEFAULTS = {
   labels: [],            // config filter: only these label ids (strings/numbers); empty = all
   label_filter: false,   // interactive chip bar on the card
   tap_action: "dialog",  // dialog | more-info | none
-  view: "agenda",        // agenda | today | month
+  view: "agenda",        // agenda | today | week | month
   tabs: false,           // tab bar to switch views on the card (choice remembered per device)
   show_comments: true,   // TimeTree comments in the detail dialog
   show_sync: true,       // "updated 3 min ago" + refresh button (TimeTree calendars)
 };
-const VIEWS = ["agenda", "today", "month"];
+const VIEWS = ["agenda", "today", "week", "month"];
+// Home Assistant's "first day of the week" profile setting → 1 = Monday … 7 = Sunday
+const WEEKDAYS = { monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6, sunday: 7 };
 
 const STYLE = `
   :host { display: block; }
@@ -170,8 +174,8 @@ const STYLE = `
     background: color-mix(in srgb, var(--primary-text-color) 6%, transparent); }
   .tab { flex: 1; border: none; background: transparent; color: var(--tt-muted); font: inherit; font-size: .85em; font-weight: 600;
     padding: 6px 10px; border-radius: 999px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  @container card (max-width: 420px) { .tab { padding: 6px 4px; font-size: .78em; } .tab .long { display: none; } }
-  @container card (min-width: 421px) { .tab .short { display: none; } }
+  @container card (max-width: 560px) { .tab { padding: 6px 4px; font-size: .78em; } .tab .long { display: none; } }
+  @container card (min-width: 561px) { .tab .short { display: none; } }
   .tab.on { background: var(--ha-card-background, var(--card-background-color, #fff)); color: var(--tt-accent);
     box-shadow: 0 1px 3px rgba(0,0,0,.15); }
 
@@ -180,6 +184,37 @@ const STYLE = `
   @container card (min-width: 560px) { .tt2 { grid-template-columns: 1fr 1fr; } }
   .event.past { opacity: .5; }
   .free { color: var(--tt-muted); font-size: .9em; padding: 10px 0; }
+
+  /* ---- week ---- */
+  .week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 3px;
+    border: 1px solid var(--tt-divider); border-radius: 10px; overflow: hidden; }
+  .week .col { grid-row: 1 / -1; border-left: 1px solid var(--tt-divider); }
+  .week .col.first { border-left: none; }
+  .week .col.today { background: color-mix(in srgb, var(--tt-accent) 7%, transparent); }
+  .week .dh { grid-row: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0 5px; }
+  .week .dh .w { font-size: .72em; text-transform: uppercase; letter-spacing: .04em; color: var(--tt-muted); }
+  .week .dh .n { font-size: 1.05em; font-weight: 600; width: 30px; height: 30px; display: grid; place-items: center; border-radius: 50%; }
+  .week .dh.today .w { color: var(--tt-accent); font-weight: 700; }
+  .week .dh.today .n { background: var(--tt-accent); color: var(--text-primary-color, #fff); }
+  .wbar { min-width: 0; margin: 0 3px; padding: 3px 6px; border-radius: 6px; font-size: .82em; line-height: 1.3; align-self: start;
+    background: color-mix(in srgb, var(--c) 20%, transparent); border-left: 4px solid var(--c); }
+  .wbar.solid { background: var(--c); color: var(--ct); border-left: none; font-weight: 600; }
+  .wbar.from { margin-left: 0; border-top-left-radius: 0; border-bottom-left-radius: 0; }
+  .wbar.to { margin-right: 0; border-top-right-radius: 0; border-bottom-right-radius: 0; }
+  .wbar.past { opacity: .55; }
+  .wbar.tappable { cursor: pointer; }
+  .wbar.tappable:hover { filter: brightness(.95); }
+  .wbar:focus-visible { outline: 2px solid var(--tt-accent); outline-offset: 1px; }
+  .wbar .wt { display: block; font-size: .88em; color: var(--tt-muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; }
+  .wbar .ws { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+  .week .fill { grid-row: -2; min-height: 40px; }
+  @container card (min-width: 760px) { .week .fill { min-height: 90px; } }
+  @container card (max-width: 520px) {
+    .week { row-gap: 2px; }
+    .week .dh .n { width: 26px; height: 26px; font-size: .95em; }
+    .wbar { font-size: .68em; line-height: 1.25; margin: 0 1px; padding: 2px 3px; border-left-width: 2px; border-radius: 4px; }
+    .wbar .wt { letter-spacing: -.02em; white-space: normal; }
+  }
 
   /* ---- month ---- */
   .mnav { display: flex; align-items: center; gap: 6px; padding: 8px 0 6px; }
@@ -295,6 +330,15 @@ const safeCssColor = (v) => {
   try { return window.CSS && CSS.supports("color", v.trim()) ? v.trim() : ""; } catch (_) { return ""; }
 };
 
+// Readable text colour (black or white) on a solid event colour.
+const textOn = (hex) => {
+  let h = hex.slice(1); if (h.length === 3) h = [...h].map((x) => x + x).join("");
+  const lin = (i) => { const v = parseInt(h.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; };
+  const y = 0.2126 * lin(0) + 0.7152 * lin(2) + 0.0722 * lin(4);
+  // slightly in favour of white, like the TimeTree app does on its mid-tones
+  return y > 0.36 ? "#1a1a1a" : "#ffffff";
+};
+
 // URLs end at whitespace, quotes and angle brackets; trailing punctuation
 // ("see https://x.y/a.") stays outside the link.
 const URL_RE = /https?:\/\/[^\s<>"'`]+/g;
@@ -356,6 +400,8 @@ class TimeTreeCard extends HTMLElement {
     this._view = null;          // active view (tabs), resolved in setConfig
     this._month = null;         // first day of the month shown in the month view
     this._selDay = null;        // selected day key in the month view
+    this._week = null;          // first day of the week shown; null = current week, follows the clock
+    this._loadedKey = "";       // range the loaded events belong to
     this._rangeKey = "";
     this._comments = new Map(); // uid -> { status, items }
   }
@@ -399,7 +445,7 @@ class TimeTreeCard extends HTMLElement {
   connectedCallback() {
     this._timer = setInterval(() => this._maybeFetch(true), REFRESH_MS);
     // "now" highlighting and past events move with the clock
-    this._clock = setInterval(() => this._render(), 60 * 1000);
+    this._clock = setInterval(() => this._tick(), 60 * 1000);
   }
   disconnectedCallback() {
     // leaving the dashboard view: never leave a sheet behind on <body>
@@ -412,7 +458,7 @@ class TimeTreeCard extends HTMLElement {
     this._timer = this._clock = this._refreshTimer = this._pendingFetch = null;
     this._refreshing = false;
   }
-  getCardSize() { return this._view === "month" ? 8 : this._config?.compact ? 3 : 5; }
+  getCardSize() { return this._view === "month" ? 8 : this._view === "week" ? 6 : this._config?.compact ? 3 : 5; }
   getGridOptions() { return { columns: 12, min_columns: 6, rows: "auto" }; }
 
   _loadHidden() {
@@ -421,7 +467,16 @@ class TimeTreeCard extends HTMLElement {
   }
   _saveHidden() { try { localStorage.setItem(this._storageKey, JSON.stringify([...this._hidden])); } catch (_) { /* ignore */ } }
 
+  _tick() {
+    // a new day (or week) shifts the visible range: load it instead of only redrawing
+    const moved = this._hass && this._config && this._rangeKey && this._rangeKeyOf(this._range()) !== this._rangeKey;
+    if (moved || this._status === "error") this._maybeFetch(true);
+    else this._render();
+  }
+
   /* ---------- data ---------- */
+
+  _rangeKeyOf({ start, end }) { return `${start.getTime()}-${end.getTime()}`; }
 
   async _maybeFetch(force) {
     if (!this._hass || !this._config) return;
@@ -439,8 +494,8 @@ class TimeTreeCard extends HTMLElement {
     this._render();
 
     const { start, end } = this._range();
-    const rangeKey = `${start.getTime()}-${end.getTime()}`;
-    if (rangeKey !== this._rangeKey) { this._events = []; this._status = "loading"; this._render(); }
+    const rangeKey = this._rangeKeyOf({ start, end });
+    if (rangeKey !== this._rangeKey) { this._events = []; this._loadedKey = ""; this._status = "loading"; this._render(); }
     this._rangeKey = rangeKey;
     const q = `?start=${encodeURIComponent(isoLocal(start))}&end=${encodeURIComponent(isoLocal(end))}`;
 
@@ -456,12 +511,16 @@ class TimeTreeCard extends HTMLElement {
         }
         return (raw || []).map((ev) => this._normalize(ev, entity, idx));
       }));
+      if (rangeKey !== this._rangeKey) return; // navigated on meanwhile: a newer request is under way
       this._events = results.flat().filter(Boolean).sort((a, b) => a.start - b.start || a.end - b.end);
       this._status = "ready";
+      this._loadedKey = rangeKey;
       this._lastFetch = Date.now();
     } catch (err) {
+      if (rangeKey !== this._rangeKey) return;
       console.warn("timetree-card: fetch failed", err); // eslint-disable-line no-console
-      this._status = "error";
+      // a failed refresh keeps the events that are already on screen
+      this._status = this._loadedKey === rangeKey ? "ready" : "error";
     }
     this._render();
   }
@@ -469,14 +528,32 @@ class TimeTreeCard extends HTMLElement {
   _range() {
     const today = toLocalDate(new Date());
     if (this._view === "today") return { start: today, end: addDays(today, 2) };
+    if (this._view === "week") { const w = this._weekStart(); return { start: w, end: addDays(w, 7) }; }
     if (this._view === "month") { const g = this._gridStart(); return { start: g, end: addDays(g, 42) }; }
     return { start: today, end: addDays(today, this._config.days) };
   }
 
   _firstWeekday() {
     // 1 = Monday … 7 = Sunday
+    const own = this._profileWeekday(); if (own) return own;
     try { const info = new Intl.Locale(this._locale() || "en").weekInfo || new Intl.Locale(this._locale() || "en").getWeekInfo?.(); if (info && info.firstDay) return info.firstDay; } catch (_) { /* ignore */ }
     return lang(this._hass) === "de" ? 1 : 7;
+  }
+
+  _profileWeekday() { return WEEKDAYS[this._hass && this._hass.locale && this._hass.locale.first_weekday] || 0; }
+
+  _currentWeek() {
+    // Monday – Sunday, unless the user picked another first weekday in their profile
+    const today = toLocalDate(new Date()); const fw = (this._profileWeekday() || 1) % 7;
+    return addDays(today, -((today.getDay() - fw + 7) % 7));
+  }
+
+  _weekStart() { return this._week || this._currentWeek(); }
+
+  _shiftWeek(delta) {
+    const next = addDays(this._weekStart(), delta * 7);
+    this._week = delta === 0 || dayKey(next) === dayKey(this._currentWeek()) ? null : next;
+    this._maybeFetch(true);
   }
 
   _gridStart() {
@@ -608,6 +685,59 @@ class TimeTreeCard extends HTMLElement {
     return `<div class="tt2">${cols.join("")}</div>`;
   }
 
+  _weekHtml(events, now, today) {
+    const t = (k, ...a) => this._t(k, ...a);
+    const start = this._weekStart(); const end = addDays(start, 7); const last = addDays(start, 6);
+    const locale = this._locale();
+    const mFmt = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" });
+    const title = start.getMonth() === last.getMonth() ? mFmt.format(start)
+      : mFmt.formatRange ? mFmt.formatRange(start, last) : `${mFmt.format(start)} – ${mFmt.format(last)}`;
+    const nav = `<div class="mnav"><button class="nav" data-w="-1" aria-label="${t("prevWeek")}">‹</button><div class="mt">${esc(title)}</div>
+        ${dayKey(start) === dayKey(this._currentWeek()) ? "" : `<button data-w="0">${t("goToday")}</button>`}<button class="nav" data-w="1" aria-label="${t("nextWeek")}">›</button></div>`;
+    if (this._status === "error") return nav + this._errorHtml();
+    const wdFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
+    const colOf = (d) => Math.round((toLocalDate(d) - start) / 86400000); // rounding absorbs DST days
+
+    // every event becomes one bar from its first to its last visible day
+    const bars = events.map((e) => {
+      const lastMoment = e.end > e.start ? new Date(e.end.getTime() - 1) : e.start;
+      return { e, a: colOf(e.start), z: colOf(lastMoment) };
+    }).filter((b) => b.a < 7 && b.z >= 0);
+    for (const b of bars) { b.from = b.a < 0; b.to = b.z > 6; b.solid = b.e.allDay || b.z > b.a; b.a = Math.max(0, b.a); b.z = Math.min(6, b.z); }
+    // whole-day and multi-day bars on top, then by time; each takes the first free row
+    bars.sort((x, y) => (y.solid - x.solid) || (x.a - y.a) || (x.solid ? y.z - x.z : 0) || (x.e.start - y.e.start) || (x.e.end - y.e.end));
+    const rows = []; // rows[n][col] = taken
+    for (const b of bars) {
+      let n = 0;
+      const taken = (row) => { for (let c = b.a; c <= b.z; c++) if (row[c]) return true; return false; };
+      while (rows[n] && taken(rows[n])) n++;
+      rows[n] = rows[n] || [];
+      for (let c = b.a; c <= b.z; c++) rows[n][c] = true;
+      b.row = n;
+    }
+    // reading and tab order: day by day
+    bars.sort((x, y) => (x.a - y.a) || (x.row - y.row));
+
+    const tappable = this._config.tap_action !== "none";
+    let cols = ""; let heads = "";
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(start, i); const isToday = dayKey(d) === dayKey(today); const at = `grid-column:${i + 1}`;
+      cols += `<div class="col${i === 0 ? " first" : ""}${isToday ? " today" : ""}" style="${at}"></div>`;
+      heads += `<div class="dh${isToday ? " today" : ""}" style="${at}"${isToday ? ' aria-current="date"' : ""} aria-label="${esc(this._fmtLong(d))}"><span class="w">${esc(wdFmt.format(d))}</span><span class="n">${d.getDate()}</span></div>`;
+    }
+    const barHtml = bars.map((b) => {
+      const { e } = b; const i = this._shown.push(e) - 1;
+      const time = e.allDay ? "" : this._fmtTime(e.start);
+      const aria = `${e.summary}, ${this._fmtDay(e.start)}, ${e.allDay ? t("allDay") : `${time} ${t("until")} ${this._fmtTime(e.end)}`}`;
+      return `<div class="wbar${b.solid ? " solid" : ""}${b.from ? " from" : ""}${b.to ? " to" : ""}${e.end <= now ? " past" : ""}${tappable ? " tappable" : ""}" data-i="${i}" ${tappable ? 'role="button" tabindex="0"' : ""}
+        style="--c:${esc(e.color)};--ct:${textOn(e.color)};grid-column:${b.a + 1}/${b.z + 2};grid-row:${b.row + 2}" title="${esc(e.summary)}" aria-label="${esc(aria)}">${
+          time && !b.solid ? `<span class="wt">${esc(time)}</span>` : ""}<span class="ws">${time && b.solid && !b.from ? `${esc(time)} ` : ""}${esc(e.summary)}</span></div>`;
+    }).join("");
+    this._count = bars.length;
+    return `${nav}
+      <div class="week" style="grid-template-rows:repeat(${rows.length + 2},auto)">${cols}${heads}${barHtml}<div class="fill"></div></div>`;
+  }
+
   _monthHtml(events, now, today) {
     const t = (k, ...a) => this._t(k, ...a);
     const start = this._gridStart(); const month = this._month.getMonth();
@@ -615,6 +745,9 @@ class TimeTreeCard extends HTMLElement {
     const wdFmt = new Intl.DateTimeFormat(locale, { weekday: "short" });
     const title = new Intl.DateTimeFormat(locale, { month: "long", year: "numeric" }).format(this._month);
     const inMonthToday = today.getMonth() === month && today.getFullYear() === this._month.getFullYear();
+    const nav = `<div class="mnav"><button class="nav" data-m="-1" aria-label="${t("prev")}">‹</button><div class="mt">${esc(title)}</div>
+        ${inMonthToday ? "" : `<button data-m="0">${t("goToday")}</button>`}<button class="nav" data-m="1" aria-label="${t("next")}">›</button></div>`;
+    if (this._status === "error") return nav + this._errorHtml();
     if (!this._selDay) this._selDay = dayKey(inMonthToday ? today : this._month);
     const head = [...Array(7)].map((_, i) => `<div class="wd">${esc(wdFmt.format(addDays(start, i)))}</div>`).join("");
     const daysInMonth = new Date(this._month.getFullYear(), month + 1, 0).getDate();
@@ -636,10 +769,11 @@ class TimeTreeCard extends HTMLElement {
       const items = this._onDay(events, selDate);
       detail = `<section class="day">${this._dayHeadHtml(selDate, today)}${items.length ? items.map((e) => this._rowHtml(e, now)).join("") : `<div class="free">${t("free")}</div>`}</section>`;
     }
-    return `<div class="mnav"><button class="nav" data-m="-1" aria-label="${t("prev")}">‹</button><div class="mt">${esc(title)}</div>
-        ${inMonthToday ? "" : `<button data-m="0">${t("goToday")}</button>`}<button class="nav" data-m="1" aria-label="${t("next")}">›</button></div>
+    return `${nav}
       <div class="grid">${head}${cells}</div>${detail}`;
   }
+
+  _errorHtml() { return `<div class="state error"><ha-icon icon="mdi:cloud-off-outline"></ha-icon>${this._t("error")}</div>`; }
 
   _emptyHtml() {
     const c = this._config; const t = (k, ...a) => this._t(k, ...a);
@@ -679,15 +813,17 @@ class TimeTreeCard extends HTMLElement {
     }
 
     const tabs = c.tabs
-      ? `<div class="tabs" role="tablist">${[["agenda", "viewAgenda"], ["today", "viewToday"], ["month", "viewMonth"]].map(([v, k]) =>
+      ? `<div class="tabs" role="tablist">${[["agenda", "viewAgenda"], ["today", "viewToday"], ["week", "viewWeek"], ["month", "viewMonth"]].map(([v, k]) =>
         `<button class="tab${this._view === v ? " on" : ""}" role="tab" aria-selected="${this._view === v}" data-view="${v}"><span class="long">${t(k)}</span><span class="short">${t(k + "Short")}</span></button>`).join("")}</div>` : "";
 
+    const before = this._shown || [];
     this._shown = []; this._count = 0;
     let body = "";
     if (this._status === "missing") body = `<div class="state error"><ha-icon icon="mdi:calendar-alert"></ha-icon>${t("missing")}</div>`;
-    else if (this._status === "error") body = `<div class="state error"><ha-icon icon="mdi:cloud-off-outline"></ha-icon>${t("error")}</div>`;
-    else if (this._status === "loading" && this._view !== "month") body = `<div class="state"><ha-circular-progress indeterminate size="small"></ha-circular-progress>${t("loading")}</div>`;
+    else if (this._status === "error" && this._view !== "month" && this._view !== "week") body = this._errorHtml();
+    else if (this._status === "loading" && this._view !== "month" && this._view !== "week") body = `<div class="state"><ha-circular-progress indeterminate size="small"></ha-circular-progress>${t("loading")}</div>`;
     else if (this._view === "today") body = this._todayHtml(events, now, today);
+    else if (this._view === "week") body = this._weekHtml(events, now, today);
     else if (this._view === "month") body = this._monthHtml(events, now, today);
     else body = this._agendaHtml(events, now, today);
 
@@ -709,10 +845,32 @@ class TimeTreeCard extends HTMLElement {
     const mainHtml = `${header}${tabs}${chips}<div class="body">${body}</div>`;
     if (mainHtml !== this._mainHtml) {
       this._mainHtml = mainHtml;
+      const focused = this.shadowRoot.activeElement;
       this._mainEl.innerHTML = mainHtml;
       this._wireMain();
+      if (focused) this._restoreFocus(focused, before);
     }
     this._renderDialog(now);
+  }
+
+  _restoreFocus(old, before) {
+    // new markup, same control: keyboard users stay where they were
+    let el = null;
+    if (old.dataset.i !== undefined) {
+      const e = before[Number(old.dataset.i)];
+      const i = e ? this._shown.findIndex((x) => x.entity === e.entity && x.uid === e.uid && +x.start === +e.start) : -1;
+      if (i >= 0) el = this._mainEl.querySelector(`[data-i="${i}"]`);
+    } else if (old.classList.contains("refresh")) el = this._mainEl.querySelector(".refresh");
+    else {
+      for (const k of ["w", "m", "view", "key", "day"]) {
+        if (old.dataset[k] === undefined) continue;
+        el = [...this._mainEl.querySelectorAll(`[data-${k}]`)].find((x) => x.dataset[k] === old.dataset[k])
+          // "Today" disappears once it was used
+          || (old.dataset[k] === "0" ? this._mainEl.querySelector(`[data-${k}="1"]`) : null);
+        break;
+      }
+    }
+    if (el) el.focus({ preventScroll: true });
   }
 
   _ttEntities() {
@@ -819,7 +977,7 @@ class TimeTreeCard extends HTMLElement {
   }
 
   _wireMain() {
-    this.shadowRoot.querySelectorAll(".event.tappable").forEach((el) => {
+    this.shadowRoot.querySelectorAll(".tappable").forEach((el) => {
       const open = () => this._tap(this._shown[Number(el.dataset.i)]);
       el.addEventListener("click", open);
       el.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); open(); } });
@@ -828,7 +986,8 @@ class TimeTreeCard extends HTMLElement {
     if (rb) rb.addEventListener("click", (ev) => { ev.stopPropagation(); this._refresh(); });
     this.shadowRoot.querySelectorAll(".chip").forEach((el) => el.addEventListener("click", () => this._toggleChip(el.dataset.key)));
     this.shadowRoot.querySelectorAll(".tab").forEach((el) => el.addEventListener("click", () => this._setView(el.dataset.view)));
-    this.shadowRoot.querySelectorAll(".mnav button").forEach((el) => el.addEventListener("click", () => this._shiftMonth(Number(el.dataset.m))));
+    this.shadowRoot.querySelectorAll(".mnav button[data-m]").forEach((el) => el.addEventListener("click", () => this._shiftMonth(Number(el.dataset.m))));
+    this.shadowRoot.querySelectorAll(".mnav button[data-w]").forEach((el) => el.addEventListener("click", () => this._shiftWeek(Number(el.dataset.w))));
     this.shadowRoot.querySelectorAll(".cell").forEach((el) => el.addEventListener("click", () => { this._selDay = el.dataset.day; this._render(); }));
   }
 
@@ -936,7 +1095,7 @@ class TimeTreeCardEditor extends HTMLElement {
       { type: "grid", name: "", schema: [
         { name: "view", selector: { select: { mode: "dropdown", options: [
           { value: "agenda", label: L("Agenda", "Agenda") }, { value: "today", label: L("Heute & Morgen", "Today & tomorrow") },
-          { value: "month", label: L("Monat", "Month") } ] } } },
+          { value: "week", label: L("Woche", "Week") }, { value: "month", label: L("Monat", "Month") } ] } } },
         { name: "tabs", selector: { boolean: {} } },
       ] },
       { type: "grid", name: "", schema: [
@@ -1027,7 +1186,7 @@ if (!customElements.get(EDITOR_TAG)) customElements.define(EDITOR_TAG, TimeTreeC
 window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === CARD_TAG)) {
   window.customCards.push({ type: CARD_TAG, name: "TimeTree Agenda",
-    description: "Agenda, today & tomorrow or month view for any calendar – label filters, tabs and event details with TimeTree comments.",
+    description: "Agenda, today & tomorrow, week or month view for any calendar – label filters, tabs and event details with TimeTree comments.",
     preview: true, documentationURL: "https://github.com/tmsbyr87/TimeTree-HA#dashboard-card" });
 }
 console.info(`%c TIMETREE-CARD %c ${CARD_VERSION} `, "color:#fff;background:#2ecc84;font-weight:700", "color:#2ecc84;background:#fff;font-weight:700"); // eslint-disable-line no-console
