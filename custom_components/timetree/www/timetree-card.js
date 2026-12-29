@@ -112,6 +112,7 @@ const STYLE = `
   ha-card {
     display: block; /* required: only block-level boxes can be size containers */
     position: relative;
+    isolation: isolate; /* nothing in here may cover Home Assistant's header */
     container-type: inline-size;
     container-name: card;
     overflow: hidden;
@@ -764,6 +765,7 @@ class TimeTreeCard extends HTMLElement {
       say(`🎆 ${this._t("nyHappy", y)} 🥂`);
       // also if the tablet was busy or asleep at midnight itself
       if (this._nyPlayed !== y && now.getHours() === 0 && now.getMinutes() < 5) { this._nyPlayed = y; this._nyShow(45, this._t("nyHappy", y)); }
+      else if (!this._nyStop) this._nyClear(); // slept through midnight with the last number on screen
       return;
     }
     const left = Math.ceil((new Date(y + 1, 0, 1) - now) / 1000);
@@ -773,7 +775,7 @@ class TimeTreeCard extends HTMLElement {
       this._nyClear();
       over.classList.add("night");
       over.innerHTML = `<div class="big" aria-hidden="true"><span>${left}</span></div>`;
-    }
+    } else if (!this._nyStop) this._nyClear();
     // the last hour ticks by the second, before that the minute clock is enough
     if (left <= 3660) this._nyTimer = setTimeout(() => this._newYear(), 1010 - (Date.now() % 1000));
   }
@@ -1286,7 +1288,13 @@ class TimeTreeCard extends HTMLElement {
       this._card = this.shadowRoot.querySelector("ha-card");
       this._card.querySelector(".ny").addEventListener("click", () => this._nyShow(8, ""));
       this._mainEl = this._card.querySelector(".main");
-      this._mainEl.addEventListener("pointerdown", () => { if (this._nyStop) this._nyClear(); }); // a tap brings the calendar back
+      this._mainEl.addEventListener("pointerdown", () => {
+        // a tap brings the calendar back, and does nothing else
+        if (!this._card.querySelector(".nyover").classList.contains("night")) return;
+        this._nyClear();
+        const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
+        window.addEventListener("click", stop, { capture: true, once: true }); setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 600);
+      }, { capture: true });
       this._mainHtml = this._dlgHtml = null;
     }
     const cls = `${layoutClass}${c.compact ? " compact" : ""} view-${this._view}`;
