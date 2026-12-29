@@ -258,7 +258,11 @@ def _async_remove_unselected_devices(
     for device in dr.async_entries_for_config_entry(registry, entry.entry_id):
         calendar_id = _calendar_id_of(device)
         if calendar_id is not None and calendar_id not in keep:
-            registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
+            if hasattr(device, "config_entry_id"):
+                # Home Assistant 2026.8+: a device belongs to exactly one entry
+                registry.async_remove_device(device.id)
+            else:
+                registry.async_update_device(device.id, remove_config_entry_id=entry.entry_id)
 
 
 async def async_remove_config_entry_device(

@@ -19,8 +19,10 @@ import aiohttp
 from .const import (
     API_BASE_URL,
     API_V2_BASE_URL,
+    API_ERROR_CALENDAR_NOT_FOUND,
     API_ERROR_INVALID_CREDENTIALS,
     API_ERROR_RATE_LIMITED,
+    API_ERROR_SESSION_REJECTED,
     API_USER_AGENT,
     SESSION_COOKIE,
 )
@@ -197,9 +199,13 @@ class TimeTreeClient:
                 headers=self._auth_headers(),
                 timeout=_TIMEOUT,
             ) as resp:
-                if resp.status in (401, 403):
-                    raise TimeTreeSessionExpired(f"HTTP {resp.status}")
                 if resp.status != 200:
+                    code = await _extract_error_code(resp)
+                    # TimeTree reports a dead session as HTTP 400 with its own code
+                    if resp.status in (401, 403) or code == API_ERROR_SESSION_REJECTED:
+                        raise TimeTreeSessionExpired(f"HTTP {resp.status} code {code}")
+                    if code == API_ERROR_CALENDAR_NOT_FOUND:
+                        raise TimeTreeConnectionError("no access to this calendar (any more)")
                     # Deliberately no response body: it could contain calendar
                     # content and would end up in logs / repair issues.
                     raise TimeTreeConnectionError(f"HTTP {resp.status} for {path.split('?')[0]}")

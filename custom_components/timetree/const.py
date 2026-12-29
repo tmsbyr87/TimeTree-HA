@@ -45,3 +45,6 @@ EVENT_CATEGORY_MEMO = 2
 # TimeTree API error codes returned in the login response body
 API_ERROR_INVALID_CREDENTIALS = -702
 API_ERROR_RATE_LIMITED = -495
+# … and in answers to other requests, which TimeTree sends with HTTP 400
+API_ERROR_SESSION_REJECTED = -493  # session missing, expired or signed out
+API_ERROR_CALENDAR_NOT_FOUND = -425  # unknown calendar or no access (any more)

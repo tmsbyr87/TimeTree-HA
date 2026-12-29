@@ -100,6 +100,24 @@ async def test_expired_session_raises(session):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        # real answer to an unknown session id (checked 2026-12-29)
+        ({"error": {"code": -493, "message": "failed to api request", "params": {}}}, TimeTreeSessionExpired),
+        ({"error": {"code": -425}}, TimeTreeConnectionError),
+        ({"error": {"code": -1}}, TimeTreeConnectionError),
+        (["unexpected"], TimeTreeConnectionError),
+    ],
+)
+async def test_http_400_is_told_apart_by_error_code(session, payload, expected):
+    with aioresponses() as m:
+        m.get(f"{API_BASE_URL}/calendar/42/events/sync", status=400, payload=payload)
+        with pytest.raises(expected):
+            await TimeTreeClient(session, session_id="old").async_sync_events(42, None)
+
+
+@pytest.mark.asyncio
 async def test_no_session_raises_before_request(session):
     with pytest.raises(TimeTreeSessionExpired):
         await TimeTreeClient(session).async_list_calendars()

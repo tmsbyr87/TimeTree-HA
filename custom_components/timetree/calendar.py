@@ -180,6 +180,12 @@ class TimeTreeLabelCalendarEntity(TimeTreeCalendarEntity):
     def icon(self) -> str:
         return "mdi:label"
 
+    @property
+    def initial_color(self) -> str | None:
+        """Start with the label's colour in Home Assistant's own calendar."""
+        label = self.coordinator.data.labels.get(self._label_id)
+        return label.color if label else None
+
     def _includes(self, item) -> bool:
         return bool(item.uid) and self.coordinator.data.label_id_of(item.uid) == self._label_id
 

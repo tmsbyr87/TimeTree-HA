@@ -10,7 +10,7 @@
  * editor based on <ha-form>, so the card can be configured without YAML.
  */
 
-const CARD_VERSION = "1.7.0";
+const CARD_VERSION = "1.7.1";
 const CARD_TAG = "timetree-card";
 const EDITOR_TAG = "timetree-card-editor";
 const REFRESH_MS = 15 * 60 * 1000;
@@ -1187,6 +1187,13 @@ window.customCards = window.customCards || [];
 if (!window.customCards.some((c) => c.type === CARD_TAG)) {
   window.customCards.push({ type: CARD_TAG, name: "TimeTree Agenda",
     description: "Agenda, today & tomorrow, week or month view for any calendar – label filters, tabs and event details with TimeTree comments.",
-    preview: true, documentationURL: "https://github.com/tmsbyr87/TimeTree-HA#dashboard-card" });
+    preview: true, documentationURL: "https://github.com/tmsbyr87/TimeTree-HA#dashboard-card",
+    // Home Assistant 2026.6+: offered in the card picker for TimeTree calendars
+    getEntitySuggestion: (hass, entityId) => {
+      if (!entityId.startsWith("calendar.") || !isTimeTree(hass, entityId)) return null;
+      const de = lang(hass) === "de";
+      const card = (view) => ({ type: `custom:${CARD_TAG}`, entities: [entityId], view });
+      return [{ label: de ? "Woche" : "Week", config: card("week") }, { label: "Agenda", config: card("agenda") }];
+    } });
 }
 console.info(`%c TIMETREE-CARD %c ${CARD_VERSION} `, "color:#fff;background:#2ecc84;font-weight:700", "color:#2ecc84;background:#fff;font-weight:700"); // eslint-disable-line no-console

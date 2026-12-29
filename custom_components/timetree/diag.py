@@ -16,6 +16,7 @@ from .const import (
     CONF_EMAIL,
     CONF_PASSWORD,
     CONF_SESSION_ID,
+    EVENT_TYPE_BIRTHDAY,
 )
 
 REDACTED = "**REDACTED**"
@@ -51,7 +52,9 @@ def calendar_diagnostics(
     """Counters for one synced calendar."""
     keys: Counter[str] = Counter()
     nested: dict[str, set[str]] = {"event_files_keys": set(), "event_attachment_keys": set()}
+    nested["birthday_filled_keys"] = set()
     all_day = recurring = with_label = with_location = with_alerts = 0
+    birthdays = with_attendees = 0
     for raw in raw_events:
         keys.update(raw.keys())
         all_day += bool(raw.get("all_day"))
@@ -59,6 +62,11 @@ def calendar_diagnostics(
         with_label += raw.get("label_id") is not None
         with_location += bool(raw.get("location"))
         with_alerts += bool(raw.get("alerts"))
+        with_attendees += bool(raw.get("attendees"))
+        if raw.get("type") == EVENT_TYPE_BIRTHDAY:
+            birthdays += 1
+            # which fields carry anything – birthdays arrive without a title
+            nested["birthday_filled_keys"].update(k for k, v in raw.items() if v)
         files = raw.get("files")
         if isinstance(files, list):
             for item in files[:20]:
@@ -82,6 +90,8 @@ def calendar_diagnostics(
             "with_label": with_label,
             "with_location": with_location,
             "with_alerts": with_alerts,
+            "with_attendees": with_attendees,
+            "birthdays": birthdays,
             "window_occurrences": window_size,
             # field names only – tells us when TimeTree adds/removes fields
             "field_names": sorted(keys),
