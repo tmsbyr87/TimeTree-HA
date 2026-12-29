@@ -37,7 +37,8 @@ const STRINGS = {
     remove: "Löschen", removeSure: "Wirklich löschen?", removeHint: "Der Termin verschwindet für alle Mitglieder des Kalenders.",
     save: "Speichern", saving: "Speichere …", cancel: "Abbrechen", fTitle: "Titel", fTitleHint: "z. B. Fußball morgen 17:30", from: "Von", to: "Bis",
     fPlace: "Ort", fNote: "Notiz", more2: "Erinnerung, Ort und Notiz", reminders: "Erinnerung", atStart: "Zum Beginn", before: (x) => `${x} vorher`, sameDay: (x) => `Am Tag, ${x}`, dayBefore: (x) => `Am Vortag, ${x}`, weeks: (n) => (n === 1 ? "1 Woche" : `${n} Wochen`),
-    moved: (x) => `Verschoben auf ${x}`, undo: "Rückgängig", write: "Kommentar schreiben …", send: "Senden", memos: "Memos", noMemos: "Keine Memos", take: (x) => `${x} übernehmen`, needTitle: "Bitte einen Titel eingeben.",
+    moved: (x) => `Verschoben auf ${x}`, undo: "Rückgängig", write: "Kommentar schreiben …", send: "Senden", memos: "Memos", noMemos: "Keine Memos",
+    nyLeft: (x, y) => `Noch ${x} bis ${y}`, nyHappy: (y) => `Frohes neues Jahr ${y}!`, nyTap: "Feuerwerk!", take: (x) => `${x} übernehmen`, needTitle: "Bitte einen Titel eingeben.",
     badTimes: "Das Ende liegt vor dem Beginn.", failed: "Das hat nicht geklappt.", saved: "Termin gespeichert", removed: "Termin gelöscht",
     unsure: "Verbindung verloren: Es ist unklar, ob gespeichert wurde. Bitte im Kalender nachsehen.", look: "Im Kalender nachsehen",
     series: "Serientermin – ändern geht nur in der TimeTree-App", everyone: "Alle", allCalendars: "Alle Kalender", onlyCalendar: (n) => `Nur Termine aus ${n}`, onlyPerson: (n) => `Nur Termine mit ${n}`,
@@ -61,7 +62,8 @@ const STRINGS = {
     remove: "Delete", removeSure: "Really delete?", removeHint: "The event disappears for all members of the calendar.",
     save: "Save", saving: "Saving …", cancel: "Cancel", fTitle: "Title", fTitleHint: "e.g. Football tomorrow 17:30", from: "From", to: "To",
     fPlace: "Location", fNote: "Note", more2: "Reminder, location and note", reminders: "Reminder", atStart: "At the start", before: (x) => `${x} before`, sameDay: (x) => `Same day, ${x}`, dayBefore: (x) => `Day before, ${x}`, weeks: (n) => (n === 1 ? "1 week" : `${n} weeks`),
-    moved: (x) => `Moved to ${x}`, undo: "Undo", write: "Write a comment …", send: "Send", memos: "Memos", noMemos: "No memos", take: (x) => `Use ${x}`, needTitle: "Please enter a title.",
+    moved: (x) => `Moved to ${x}`, undo: "Undo", write: "Write a comment …", send: "Send", memos: "Memos", noMemos: "No memos",
+    nyLeft: (x, y) => `${x} until ${y}`, nyHappy: (y) => `Happy New Year ${y}!`, nyTap: "Fireworks!", take: (x) => `Use ${x}`, needTitle: "Please enter a title.",
     badTimes: "The end is before the start.", failed: "That did not work.", saved: "Event saved", removed: "Event deleted",
     unsure: "Connection lost: it is unclear whether this was saved. Please check the calendar.", look: "Check the calendar",
     series: "Recurring event – can only be changed in the TimeTree app", everyone: "Everyone", allCalendars: "All calendars", onlyCalendar: (n) => `Only events from ${n}`, onlyPerson: (n) => `Only events with ${n}`,
@@ -97,6 +99,7 @@ const DEFAULTS = {
   person_filter: false,  // chips to show one person's events only (TimeTree calendars)
   weather_entity: "",    // weather.* entity: daily forecast next to the dates
   auto_return: 0,        // minutes without a touch until the card returns to the current week/month (0 = never)
+  new_year: true,        // countdown on 31 December, fireworks at midnight
   show_memos: false,     // TimeTree memos below the calendar
   show_sync: true,       // "updated 3 min ago" + refresh button (TimeTree calendars)
 };
@@ -365,6 +368,23 @@ const STYLE = `
   .memo li.done { color: var(--tt-muted); text-decoration: line-through; }
   .memo li.done::before { content: "☑"; }
 
+  /* ---- New Year's Eve ---- */
+  .ny { position: relative; z-index: 6; display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; box-sizing: border-box; min-height: 44px; padding: 8px 16px; border: none; cursor: pointer;
+    font: inherit; font-weight: 700; color: #fff; font-variant-numeric: tabular-nums; text-shadow: 0 1px 3px rgba(0,0,0,.5);
+    background: radial-gradient(1.5px 1.5px at 12% 30%, #fff, transparent), radial-gradient(1px 1px at 27% 70%, #ffe9a8, transparent), radial-gradient(1.5px 1.5px at 44% 22%, #fff, transparent),
+      radial-gradient(1px 1px at 63% 62%, #fff, transparent), radial-gradient(1.5px 1.5px at 78% 28%, #ffe9a8, transparent), radial-gradient(1px 1px at 91% 66%, #fff, transparent), linear-gradient(100deg, #0b1036, #3b1a63 55%, #0b1036); }
+  .ny[hidden] { display: none; }
+  .ny.party { background: linear-gradient(100deg, #b8860b, #f5c518 30%, #fff1b8 50%, #f5c518 70%, #b8860b); color: #2b1d00; text-shadow: none; }
+  .nyover { position: absolute; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; }
+  .nyover::before { content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity 900ms ease; background: linear-gradient(#070920, #1c1145 70%, #3a1c5a); }
+  .nyover.night::before { opacity: .88; }
+  .nyover canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .nyover .big { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; font-weight: 800; line-height: 1.1; color: #fff; padding: 0 16px;
+    text-shadow: 0 0 24px rgba(255,214,102,.9), 0 2px 10px rgba(0,0,0,.75); font-size: clamp(72px, 34cqw, 260px); }
+  .nyover .big.wish { font-size: clamp(26px, 9cqw, 84px); }
+  @media (prefers-reduced-motion: no-preference) { .nyover .big span { animation: nypop 900ms ease-out both; } }
+  @keyframes nypop { from { transform: scale(1.7); opacity: 0 } 35% { transform: none; opacity: 1 } to { transform: scale(.94); opacity: .85 } }
+
   /* ---- detail dialog ---- */
   .backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.45); z-index: 1000; display: flex; align-items: flex-end; justify-content: center; }
   .backdrop.anim { animation: fade 120ms ease; }
@@ -551,6 +571,49 @@ function readTitle(text, locale, today) {
   return out.title && (out.day || out.start) ? out : null;
 }
 
+/* ---------- New Year's Eve ---------- */
+
+const SPARKS = ["#ffd166", "#ef476f", "#06d6a0", "#4cc9f0", "#f72585", "#ffffff", "#ff9f1c"];
+
+// Fireworks on a canvas, for a few seconds. Returns a function that ends them.
+function fireworks(host, seconds) {
+  const canvas = document.createElement("canvas"); host.append(canvas);
+  const ctx = canvas.getContext("2d"); const scale = Math.min(1.5, window.devicePixelRatio || 1); // enough, and kind to old tablets
+  const box = host.getBoundingClientRect(); const w = box.width; const h = box.height;
+  canvas.width = w * scale; canvas.height = h * scale; if (ctx) ctx.scale(scale, scale);
+  let rockets = []; let sparks = []; let next = 0; let last = 0; let begin = 0; let frame = 0;
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const stop = () => { cancelAnimationFrame(frame); canvas.remove(); };
+  const burst = (r) => {
+    const n = Math.round(rnd(34, 58)); const power = rnd(0.7, 1.15) * Math.min(w, h) * 0.55; const ring = Math.random() < 0.3;
+    for (let i = 0; i < n && sparks.length < 480; i++) {
+      const a = (i / n) * Math.PI * 2; const v = power * (ring ? 1 : Math.sqrt(Math.random()));
+      sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, fade: rnd(0.55, 0.95), c: Math.random() < 0.15 ? "#ffffff" : r.c });
+    }
+  };
+  const draw = (t) => {
+    if (!begin) { begin = last = t; }
+    const dt = Math.min(0.05, (t - last) / 1000); last = t; const age = (t - begin) / 1000;
+    if (age < seconds && t >= next) {
+      rockets.push({ x: rnd(0.12, 0.88) * w, y: h, to: rnd(0.12, 0.5) * h, v: h * rnd(0.9, 1.25), c: SPARKS[Math.floor(rnd(0, SPARKS.length))] });
+      next = t + rnd(180, 620);
+    }
+    ctx.clearRect(0, 0, w, h);
+    rockets = rockets.filter((r) => {
+      r.y -= r.v * dt; if (r.y <= r.to) { burst(r); return false; }
+      ctx.globalAlpha = 0.9; ctx.fillStyle = "#ffe9a8"; ctx.fillRect(r.x - 1, r.y, 2, 12); return true;
+    });
+    sparks = sparks.filter((s) => {
+      s.life -= s.fade * dt; if (s.life <= 0) return false;
+      s.vx *= 1 - 1.6 * dt; s.vy = s.vy * (1 - 1.6 * dt) + h * 0.28 * dt; s.x += s.vx * dt; s.y += s.vy * dt;
+      ctx.globalAlpha = s.life; ctx.fillStyle = s.c; ctx.beginPath(); ctx.arc(s.x, s.y, 1.2 + 1.6 * s.life, 0, 7); ctx.fill(); return true;
+    });
+    if (age >= seconds && !rockets.length && !sparks.length) stop(); else frame = requestAnimationFrame(draw);
+  };
+  if (ctx && w && h) frame = requestAnimationFrame(draw); else canvas.remove();
+  return stop;
+}
+
 /* ---------- card ---------- */
 
 class TimeTreeCard extends HTMLElement {
@@ -606,7 +669,7 @@ class TimeTreeCard extends HTMLElement {
     if (c.tabs) { try { const v = localStorage.getItem(`${this._storageKey}:view`); if (VIEWS.includes(v)) this._view = v; } catch (_) { /* ignore */ } }
     if (!this._month) { const n = new Date(); this._month = new Date(n.getFullYear(), n.getMonth(), 1); }
     this._person = this._cal = null;
-    this._render();
+    this._render(); this._newYear();
     this._maybeFetch(true);
     this._syncWeather();
   }
@@ -634,12 +697,13 @@ class TimeTreeCard extends HTMLElement {
     this._timer = setInterval(() => this._maybeFetch(true), REFRESH_MS);
     // "now" highlighting and past events move with the clock
     this._clock = setInterval(() => this._tick(), 60 * 1000);
-    this._syncWeather();
+    this._syncWeather(); this._newYear();
   }
   disconnectedCallback() {
     // leaving the dashboard view: never leave a sheet behind on <body>
     this._open = this._form = this._draft = null;
     this._endDrag();
+    clearTimeout(this._nyTimer); this._nyClear();
     this._dlgHtml = null;
     this._stopWeather();
     this._removePortal();
@@ -661,7 +725,7 @@ class TimeTreeCard extends HTMLElement {
   _saveHidden() { try { localStorage.setItem(this._storageKey, JSON.stringify([...this._hidden])); } catch (_) { /* ignore */ } }
 
   _tick() {
-    this._autoReturn();
+    this._autoReturn(); this._newYear();
     // a new day (or week) shifts the visible range: load it instead of only redrawing
     const moved = this._hass && this._config && this._rangeKey && this._rangeKeyOf(this._range()) !== this._rangeKey;
     if (moved || this._status === "error") this._maybeFetch(true);
@@ -678,6 +742,53 @@ class TimeTreeCard extends HTMLElement {
     this._week = this._person = this._cal = null;
     if (dayKey(this._month) !== dayKey(month)) this._month = month;
     this._selDay = dayKey(now);
+  }
+
+  /* ---------- New Year's Eve ---------- */
+
+  _newYear() {
+    clearTimeout(this._nyTimer); this._nyTimer = null;
+    if (!this._card || !this.isConnected) return;
+    const bar = this._card.querySelector(".ny"); const over = this._card.querySelector(".nyover");
+    const now = new Date(); const y = now.getFullYear();
+    const eve = now.getMonth() === 11 && now.getDate() === 31; const day = now.getMonth() === 0 && now.getDate() === 1;
+    if (!this._config.new_year || !(eve || day)) { if (!bar.hidden) { bar.hidden = true; this._nyClear(); } return; }
+    const say = (text) => { if (bar.textContent !== text) bar.textContent = text; };
+    bar.hidden = false; bar.title = this._t("nyTap"); bar.classList.toggle("party", day);
+    if (day) {
+      say(`🎆 ${this._t("nyHappy", y)} 🥂`);
+      // also if the tablet was busy or asleep at midnight itself
+      if (this._nyPlayed !== y && now.getHours() === 0 && now.getMinutes() < 5) { this._nyPlayed = y; this._nyShow(45, this._t("nyHappy", y)); }
+      return;
+    }
+    const left = Math.ceil((new Date(y + 1, 0, 1) - now) / 1000);
+    const h = Math.floor(left / 3600); const m = Math.floor((left % 3600) / 60);
+    say(`🎆 ${this._t("nyLeft", left > 3600 ? `${this._t("hours", h)} ${this._t("minutes", m)}` : `${m}:${pad2(left % 60)}`, y + 1)}`);
+    if (left <= 10 && !this._calm()) {
+      this._nyClear();
+      over.classList.add("night");
+      over.innerHTML = `<div class="big" aria-hidden="true"><span>${left}</span></div>`;
+    }
+    // the last hour ticks by the second, before that the minute clock is enough
+    if (left <= 3660) this._nyTimer = setTimeout(() => this._newYear(), 1010 - (Date.now() % 1000));
+  }
+
+  _calm() { return !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches); }
+
+  _nyClear() {
+    if (this._nyStop) this._nyStop();
+    this._nyStop = null; clearTimeout(this._nyEnd);
+    const over = this._card && this._card.querySelector(".nyover"); if (over) { over.innerHTML = ""; over.classList.remove("night"); }
+  }
+
+  _nyShow(seconds, wish) {
+    this._nyClear();
+    if (this._calm()) return;
+    const over = this._card.querySelector(".nyover");
+    over.classList.add("night");
+    const stop = fireworks(over, seconds);
+    if (wish) over.insertAdjacentHTML("beforeend", `<div class="big wish"><span>${esc(wish)}</span></div>`);
+    this._nyStop = stop; this._nyEnd = setTimeout(() => this._nyClear(), (seconds + 4) * 1000);
   }
 
   /* ---------- weather ---------- */
@@ -1166,9 +1277,11 @@ class TimeTreeCard extends HTMLElement {
     // Build the skeleton once and only replace the parts whose markup changed,
     // so an open dialog is never torn down by an unrelated re-render.
     if (!this._card) {
-      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><div class="main"></div></ha-card>`;
+      this.shadowRoot.innerHTML = `<style>${STYLE}</style><ha-card><button class="ny" type="button" hidden></button><div class="main"></div><div class="nyover"></div></ha-card>`;
       this._card = this.shadowRoot.querySelector("ha-card");
+      this._card.querySelector(".ny").addEventListener("click", () => this._nyShow(8, ""));
       this._mainEl = this._card.querySelector(".main");
+      this._mainEl.addEventListener("pointerdown", () => { if (this._nyStop) this._nyClear(); }); // a tap brings the calendar back
       this._mainHtml = this._dlgHtml = null;
     }
     const cls = `${layoutClass}${c.compact ? " compact" : ""} view-${this._view}`;
@@ -1909,6 +2022,7 @@ class TimeTreeCardEditor extends HTMLElement {
       { name: "show_comments", selector: { boolean: {} } },
       { name: "show_sync", selector: { boolean: {} } },
       { name: "show_memos", selector: { boolean: {} } },
+      { name: "new_year", selector: { boolean: {} } },
     ] });
     schema.push({ name: "empty_text", selector: { text: {} } });
     return schema;
@@ -1923,7 +2037,7 @@ class TimeTreeCardEditor extends HTMLElement {
       show_all_day: "Ganztägige anzeigen", show_location: "Ort anzeigen", show_description: "Beschreibung anzeigen",
       relative_days: "Heute / Morgen", compact: "Kompakt", empty_text: "Text wenn keine Termine",
       view: "Ansicht", tabs: "Reiter zum Umschalten", show_comments: "Kommentare im Detail", show_sync: "Aktualisiert-Anzeige & Knopf",
-      show_add: "Termine anlegen & bearbeiten", show_memos: "Memos unter dem Kalender", calendar_filter: "Kalender-Filter auf der Karte", person_filter: "Personen-Filter auf der Karte", weather_entity: "Wetter neben den Tagen", auto_return: "Zurück zu heute nach (0 = nie)",
+      show_add: "Termine anlegen & bearbeiten", show_memos: "Memos unter dem Kalender", new_year: "Silvester-Countdown & Feuerwerk", calendar_filter: "Kalender-Filter auf der Karte", person_filter: "Personen-Filter auf der Karte", weather_entity: "Wetter neben den Tagen", auto_return: "Zurück zu heute nach (0 = nie)",
     } : {
       entities: "Calendars", title: "Title", icon: "Icon", days: "Range", max_events: "Max. events", layout: "Layout",
       tap_action: "On tap", accent_color: "Accent colour (e.g. #2ecc84)", labels: "Only show these labels",
@@ -1931,7 +2045,7 @@ class TimeTreeCardEditor extends HTMLElement {
       show_all_day: "Show all-day events", show_location: "Show location", show_description: "Show description",
       relative_days: "Today / Tomorrow", compact: "Compact", empty_text: "Text when empty",
       view: "View", tabs: "Tabs to switch views", show_comments: "Comments in details", show_sync: "Last update & refresh button",
-      show_add: "Create & edit events", show_memos: "Memos below the calendar", calendar_filter: "Calendar filter on the card", person_filter: "Person filter on the card", weather_entity: "Weather next to the days", auto_return: "Back to today after (0 = never)",
+      show_add: "Create & edit events", show_memos: "Memos below the calendar", new_year: "New Year's countdown & fireworks", calendar_filter: "Calendar filter on the card", person_filter: "Person filter on the card", weather_entity: "Weather next to the days", auto_return: "Back to today after (0 = never)",
     };
     return map[schema.name] || schema.name;
   }

@@ -9,6 +9,7 @@ All notable changes to this project. The format follows [Keep a Changelog](https
 - Week view: move an event to another day by dragging, with undo.
 - Write TimeTree comments in the event details, action `timetree.add_comment`.
 - TimeTree memos with checklists below the calendar (`show_memos`) and as a sensor (disabled by default).
+- 🎆 New Year's special: countdown on 31 December, fireworks at midnight (`new_year`).
 - Repair notice when a calendar was deleted or is no longer shared with you.
 
 ### Fixed

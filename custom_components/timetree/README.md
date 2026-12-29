@@ -171,6 +171,7 @@ The integration ships its own Lovelace card, **TimeTree Agenda** (`custom:timetr
 | `calendar_filter` | `false` | Chips to show one calendar only, for cards with several calendars; the label chips then show that calendar's labels |
 | `person_filter` | `false` | Chips to show one person's events only (TimeTree calendars) |
 | `auto_return` | `0` | Minutes without a touch until the card returns to the current week or month; `0` = never |
+| `new_year` | `true` | 🎆 Countdown on 31 December, fireworks at midnight and a greeting on 1 January |
 | `show_memos` | `false` | TimeTree memos below the calendar, pinned ones first |
 | `show_sync` | `true` | *Updated 3 min ago* and a refresh button in the header (TimeTree calendars) |
 | `tap_action` | `dialog` | `dialog` (detail sheet), `more-info` (entity dialog), `none` |
