@@ -2,7 +2,7 @@
 
 All notable changes to this project. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow [Semantic Versioning](https://semver.org/). Detailed notes in English and German are on the [releases page](https://github.com/tmsbyr87/TimeTree-HA/releases).
 
-## [1.9.0] – unreleased
+## [1.9.0] – 2026-12-29
 
 ### Added
 - Participants and reminders when creating and editing events, on the card and in `timetree.create_event` / `timetree.update_event`.
