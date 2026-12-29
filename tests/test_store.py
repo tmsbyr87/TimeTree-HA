@@ -78,6 +78,38 @@ def test_timeline_is_cached_per_timezone_and_invalidated_on_merge():
     assert sorted(starts) == ["a", "b"]
 
 
+def test_birthdays_are_named_after_their_member():
+    birthday = {**_raw("b", ""), "title": "", "type": 1, "author_id": 901, "all_day": True,
+                "recurrences": ["RRULE:FREQ=YEARLY"]}
+    unknown = {**birthday, "uuid": "c", "author_id": 902}
+    off, on = EventStore(), EventStore(birthdays=True)
+    for store in (off, on):
+        store.merge([birthday, unknown], cursor=1)
+        assert store.calendar().events == []
+        store.set_people({"u901": "Anna"})
+    assert off.calendar().events == []
+    assert [e.summary for e in on.calendar().events] == ["🎂 Anna"]
+    assert on.is_recurring("b")
+
+
+def test_changes_during_a_build_are_not_lost(monkeypatch):
+    """The window is built in a worker thread while changes may arrive."""
+    import custom_components.timetree.store as module
+
+    store = EventStore()
+    store.merge([_raw("a", "A"), _raw("b", "B")], cursor=1)
+    convert = module.to_ical_event
+
+    def _convert_and_change(raw):
+        if raw["uuid"] == "a" and not store.has("new"):
+            store.put(_raw("new", "New"))
+        return convert(raw)
+
+    monkeypatch.setattr(module, "to_ical_event", _convert_and_change)
+    store.timeline(BERLIN)
+    assert {e.uid for e in store.calendar().events} == {"a", "b", "new"}
+
+
 def test_replace_drops_old_events_but_keeps_the_window_until_rebuilt():
     store = EventStore()
     store.merge([_raw("old", "Alt")], cursor=1)

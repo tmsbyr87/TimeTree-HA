@@ -84,7 +84,12 @@ def test_recurrence_and_label():
 
 def test_update_contains_only_the_changes():
     assert update_payload({"summary": "Neu"}, "UTC") == {"title": "Neu"}
-    assert update_payload({"location": None, "label_id": 4}, "UTC") == {"location": "", "label_id": 4}
+    assert update_payload({"location": None, "label_id": 4}, "UTC") == {
+        "location": "",
+        "location_lat": None,
+        "location_lon": None,
+        "label_id": 4,
+    }
     with pytest.raises(InvalidEvent):
         update_payload({"start": date(2027, 1, 1)}, "UTC")
 
@@ -149,6 +154,15 @@ async def test_outdated_token_is_replaced_once(session):
         m.post(EVENT, status=422, payload={"error": {"code": -1}})
         m.post(EVENT, payload={"event": {"uuid": "new"}})
         assert await TimeTreeClient(session, session_id="s").async_create_event(42, {})
+        assert len(_calls(m, "POST", EVENT)) == 2
+
+
+async def test_token_rejected_twice_means_the_session_is_dead(session):
+    with aioresponses() as m:
+        m.get(WEB_APP_URL, body=PAGE, repeat=True)
+        m.post(EVENT, status=422, payload={"error": {"code": -1}}, repeat=True)
+        with pytest.raises(TimeTreeSessionExpired):
+            await TimeTreeClient(session, session_id="s").async_create_event(42, {})
         assert len(_calls(m, "POST", EVENT)) == 2
 
 

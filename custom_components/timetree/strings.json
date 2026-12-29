@@ -46,11 +46,13 @@
         "data": {
           "calendars": "Calendars",
           "scan_interval": "Refresh interval (minutes)",
-          "allow_changes": "Create and edit events"
+          "allow_changes": "Create and edit events",
+          "birthdays": "Show members' birthdays"
         },
         "description": "Calendars to sync and how often TimeTree is asked for changes. Deselected calendars are removed from Home Assistant together with their entities.",
         "data_description": {
-          "allow_changes": "Lets everyone who may control the calendar in Home Assistant create, change and delete events. Changes are saved in TimeTree and visible to all members of the calendar."
+          "allow_changes": "Lets everyone who may control the calendar in Home Assistant create, change and delete events. Changes are saved in TimeTree and visible to all members of the calendar.",
+          "birthdays": "Adds the birthdays that members share in TimeTree as all-day events."
         }
       }
     },

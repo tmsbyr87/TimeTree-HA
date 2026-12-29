@@ -23,7 +23,7 @@ from ical.event import Event
 from ical.exceptions import CalendarParseError
 from ical.types.recur import Recur
 
-from .const import EVENT_CATEGORY_MEMO, EVENT_TYPE_BIRTHDAY
+from .const import EVENT_CATEGORY_MEMO, EVENT_TYPE_BIRTHDAY, EVENT_TYPE_NORMAL
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,6 +42,22 @@ def is_calendar_relevant(raw: dict[str, Any]) -> bool:
     if raw.get("type") == EVENT_TYPE_BIRTHDAY:
         return False
     return True
+
+
+def is_birthday(raw: dict[str, Any]) -> bool:
+    """A birthday TimeTree generates from a member's profile."""
+    return raw.get("type") == EVENT_TYPE_BIRTHDAY
+
+
+def birthday_as_event(raw: dict[str, Any], people: dict[str, str]) -> dict[str, Any] | None:
+    """Give a generated birthday the title it lacks.
+
+    It carries no text at all, only the member it belongs to as its author.
+    """
+    name = people.get(f"u{raw.get('author_id')}")
+    if name is None:
+        return None
+    return {**raw, "type": EVENT_TYPE_NORMAL, "title": f"🎂 {name}"}
 
 
 def _zone(name: str | None) -> ZoneInfo:

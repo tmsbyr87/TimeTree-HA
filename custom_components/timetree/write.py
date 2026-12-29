@@ -13,9 +13,6 @@ from zoneinfo import ZoneInfo
 
 from .const import EVENT_CATEGORY_NORMAL
 
-MAX_TITLE = 200
-MAX_TEXT = 10_000
-
 
 class InvalidEvent(ValueError):
     """The event cannot be written; ``key`` names the translated reason."""
@@ -62,7 +59,7 @@ def _title(value: str | None) -> str:
     title = (value or "").strip()
     if not title:
         raise InvalidEvent("title_missing")
-    return title[:MAX_TITLE]
+    return title
 
 
 def _rrule_lines(rrule: str | None) -> list[str]:
@@ -88,8 +85,8 @@ def create_payload(
         "title": _title(summary),
         **_times(start, end, tz_name),
         "category": EVENT_CATEGORY_NORMAL,
-        "note": (description or "").strip()[:MAX_TEXT],
-        "location": (location or "").strip()[:MAX_TEXT],
+        "note": (description or "").strip(),
+        "location": (location or "").strip(),
         "url": "",
         "attendees": [],
         "alerts": [],
@@ -111,9 +108,11 @@ def update_payload(changes: dict[str, Any], tz_name: str) -> dict[str, Any]:
             raise InvalidEvent("invalid_times")
         payload.update(_times(changes["start"], changes["end"], tz_name))
     if "description" in changes:
-        payload["note"] = (changes["description"] or "").strip()[:MAX_TEXT]
+        payload["note"] = (changes["description"] or "").strip()
     if "location" in changes:
-        payload["location"] = (changes["location"] or "").strip()[:MAX_TEXT]
+        payload["location"] = (changes["location"] or "").strip()
+        # the old pin would point the map to the previous place
+        payload["location_lat"] = payload["location_lon"] = None
     if changes.get("label_id") is not None:
         payload["label_id"] = changes["label_id"]
     return payload

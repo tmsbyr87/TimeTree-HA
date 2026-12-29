@@ -41,6 +41,7 @@ from .api import (
 )
 from .const import (
     CONF_ALLOW_CHANGES,
+    CONF_BIRTHDAYS,
     CONF_CALENDAR_NAMES,
     CONF_CALENDARS,
     CONF_EMAIL,
@@ -271,7 +272,10 @@ class TimeTreeOptionsFlow(OptionsFlow):
             self.hass.config_entries.async_update_entry(
                 entry, data={**entry.data, CONF_CALENDAR_NAMES: merged}
             )
-        return merged
+        # Offer what exists now, plus selected calendars TimeTree no longer lists.
+        chosen = {str(c) for c in selected_calendars(dict(entry.data), dict(entry.options))}
+        current = {str(c.calendar_id) for c in fresh} | chosen
+        return {cal_id: name for cal_id, name in merged.items() if cal_id in current}
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
@@ -299,6 +303,9 @@ class TimeTreeOptionsFlow(OptionsFlow):
                 vol.Required(CONF_SCAN_INTERVAL, default=current_interval): _scan_interval_selector(),
                 vol.Required(
                     CONF_ALLOW_CHANGES, default=entry.options.get(CONF_ALLOW_CHANGES, False)
+                ): BooleanSelector(),
+                vol.Required(
+                    CONF_BIRTHDAYS, default=entry.options.get(CONF_BIRTHDAYS, False)
                 ): BooleanSelector(),
             }
         )

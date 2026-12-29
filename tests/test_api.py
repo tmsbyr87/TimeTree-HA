@@ -85,7 +85,7 @@ async def test_list_calendars(session):
     with aioresponses() as m:
         m.get(
             f"{API_BASE_URL}/calendars?since=0",
-            payload={"calendars": [{"id": 42, "name": "Familie"}, {"id": 7, "name": None}]},
+            payload={"calendars": [{"id": 42, "name": "Familie"}, {"id": 7, "name": None}, {"id": 9, "name": "__ANONYMIZED__", "deactivated_at": 1}]},
         )
         cals = await TimeTreeClient(session, session_id="s").async_list_calendars()
     assert [(c.calendar_id, c.name) for c in cals] == [(42, "Familie"), (7, "Calendar 7")]

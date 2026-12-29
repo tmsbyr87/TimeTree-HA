@@ -248,8 +248,8 @@ class TimeTreeClient:
             if not isinstance(cal, dict):
                 continue
             cal_id = cal.get("id")
-            if cal_id is None:
-                continue
+            if cal_id is None or cal.get("deactivated_at") is not None:
+                continue  # left or deleted calendars stay in TimeTree's list
             result.append(
                 TimeTreeCalendarInfo(
                     calendar_id=int(cal_id),
@@ -354,7 +354,8 @@ class TimeTreeClient:
             except _CsrfRejected as err:
                 self._csrf = None
                 if attempt == 2:
-                    raise TimeTreeWriteRejected("page token not accepted") from err
+                    # a fresh token is refused as well: it was issued to a visitor
+                    raise TimeTreeSessionExpired("page token not accepted") from err
         raise AssertionError("unreachable")  # pragma: no cover
 
     async def _write_once(

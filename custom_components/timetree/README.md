@@ -62,7 +62,8 @@ TimeTree retired its public API on 22 December 2023, and there is no official Ho
 | Edited single occurrence | Shown as its own event |
 | Note · Location | `description` · `location` |
 | Deleted event | Removed on next refresh |
-| Memo · Birthday entries | Not imported (same as the reference exporter) |
+| Birthday of a member | Optional all-day event, see *Configure* |
+| Memo | Not imported |
 
 ## Prerequisites
 
@@ -105,6 +106,7 @@ Open the entry's **Configure** dialog to
 
 - **add or remove calendars** — calendars you joined later show up here; deselected calendars are removed together with their entities
 - allow **creating and editing events** – off by default, see [below](#creating-and-editing-events)
+- show the **birthdays** your members share in TimeTree (off by default)
 - set the **refresh interval** – how often TimeTree is asked for changes: 5–120 minutes, default 15. Choose what suits you; syncing is incremental, so a short interval is cheap.
 
 **How fast do changes from the TimeTree app arrive?** TimeTree offers no push, so the integration polls. A change you make in the app shows up with the next sync – at the latest after your refresh interval. The dashboard card reloads within seconds after every sync, shows *updated 3 min ago* in its header and has a **refresh button** to ask TimeTree right away (manual refreshes are bundled to at most one every 30 seconds to protect your account).
@@ -224,7 +226,7 @@ data:
 `timetree.update_event` and `timetree.delete_event` take the event's `uid`. `calendar.create_event` works as well.
 
 - **Recurring events** can be created from Home Assistant's calendar, but only changed in the TimeTree app.
-- If TimeTree does not confirm a change, you get a message and nothing is repeated automatically, so no event is created twice.
+- If TimeTree does not confirm a change, the integration looks whether it was saved instead of sending it again, so no event is created twice. Only if that stays unclear you are asked to check.
 
 ## Using it
 

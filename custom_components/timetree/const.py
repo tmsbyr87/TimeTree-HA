@@ -31,6 +31,7 @@ CONF_CALENDARS = "calendars"
 CONF_SCAN_INTERVAL = "scan_interval"
 # Creating, changing and deleting events is opt-in.
 CONF_ALLOW_CHANGES = "allow_changes"
+CONF_BIRTHDAYS = "birthdays"
 
 # Fired on the event bus when a TimeTree alert ("remind me 15 min before")
 # becomes due. See blueprints/timetree_reminder.yaml.

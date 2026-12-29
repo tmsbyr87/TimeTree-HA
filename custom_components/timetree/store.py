@@ -15,7 +15,7 @@ from ical.event import Event
 from ical.timeline import Timeline
 
 from .api import TimeTreeLabel
-from .event import is_deleted, to_ical_event
+from .event import birthday_as_event, is_birthday, is_deleted, to_ical_event
 from .people import attendee_keys
 from .write import is_recurring
 
@@ -25,7 +25,11 @@ _LOGGER = logging.getLogger(__name__)
 class EventStore:
     """Keep the latest known raw event per uuid and expose an ical Calendar."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, birthdays: bool = False) -> None:
+        self._birthdays = birthdays
+        # Counts changes: a timeline that was being built in a worker thread
+        # when the events changed must not be cached.
+        self._version = 0
         self._raw: dict[str, dict[str, Any]] = {}
         self._cursor: int | None = None
         self._calendar: Calendar | None = None
@@ -54,6 +58,8 @@ class EventStore:
         return self._people
 
     def set_people(self, people: dict[str, str]) -> None:
+        if self._birthdays and people != self._people:
+            self._invalidate()  # birthdays are titled with these names
         self._people = dict(people)
 
     def people_of(self, uid: str) -> list[dict[str, str]]:
@@ -73,8 +79,24 @@ class EventStore:
     def discard(self, uid: str) -> None:
         """Forget one event that was just deleted."""
         if self._raw.pop(uid, None) is not None:
-            self._calendar = None
-            self._timelines.clear()
+            self._invalidate()
+
+    def _invalidate(self) -> None:
+        self._version += 1
+        self._calendar = None
+        self._timelines = {}
+
+    def shown(self, uid: str) -> Event | None:
+        """The event as Home Assistant shows it."""
+        raw = self._raw.get(uid)
+        return to_ical_event(raw) if raw else None
+
+    def raw(self, uid: str) -> dict[str, Any] | None:
+        """The event as TimeTree delivered it."""
+        return self._raw.get(uid)
+
+    def uids(self) -> set[str]:
+        return set(self._raw)
 
     def label_id_of(self, uid: str) -> int | None:
         """Return the raw TimeTree label id attached to an event uid."""
@@ -140,8 +162,7 @@ class EventStore:
         """Drop everything; the next merge must be a full sync."""
         self._raw.clear()
         self._cursor = None
-        self._calendar = None
-        self._timelines.clear()
+        self._invalidate()
         self._window = []
 
     def replace(self, events: list[dict[str, Any]], cursor: int) -> None:
@@ -164,15 +185,18 @@ class EventStore:
             else:
                 self._raw[uid] = raw
         self._cursor = cursor
-        self._calendar = None
-        self._timelines.clear()
+        self._invalidate()
 
     def timeline(self, tz: tzinfo) -> Timeline:
         """Return a cached, recurrence-expanded timeline in the given timezone."""
         key = str(tz)
-        if key not in self._timelines:
-            self._timelines[key] = self.calendar().timeline_tz(tz)
-        return self._timelines[key]
+        timeline = self._timelines.get(key)
+        if timeline is None:
+            version = self._version
+            timeline = self.calendar().timeline_tz(tz)
+            if version == self._version:
+                self._timelines[key] = timeline
+        return timeline
 
     def build_window(self, tz: tzinfo, start: datetime, end: datetime) -> list[Event]:
         """Materialise all occurrences between ``start`` and ``end`` (CPU-bound).
@@ -190,9 +214,18 @@ class EventStore:
 
     def calendar(self) -> Calendar:
         """Return (and cache) an ical Calendar built from the stored events."""
-        if self._calendar is None:
+        cal = self._calendar
+        if cal is None:
+            version = self._version
+            people = self._people
             cal = Calendar()
-            for uid, raw in self._raw.items():
+            # a snapshot: this runs in a worker thread while changes may arrive
+            for uid, raw in list(self._raw.items()):
+                if self._birthdays and is_birthday(raw):
+                    named = birthday_as_event(raw, people)
+                    if named is None:
+                        continue
+                    raw = named
                 # Hard boundary: one malformed payload must never take the
                 # whole calendar (and with it the HA entity) down.
                 try:
@@ -204,5 +237,6 @@ class EventStore:
                     continue
                 if ev is not None:
                     cal.events.append(ev)
-            self._calendar = cal
-        return self._calendar
+            if version == self._version:
+                self._calendar = cal
+        return cal

@@ -30,9 +30,11 @@ from .api import (
     TimeTreeInvalidCredentials,
     TimeTreeRateLimited,
     TimeTreeSessionExpired,
+    TimeTreeWriteUncertain,
 )
 from .const import (
     CONF_ALLOW_CHANGES,
+    CONF_BIRTHDAYS,
     CONF_EMAIL,
     CONF_PASSWORD,
     CONF_SCAN_INTERVAL,
@@ -255,7 +257,8 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         self._client = account.client
         self._calendar_id = int(calendar_id)
         self.calendar_name = calendar_name
-        self.store = EventStore()
+        self.store = EventStore(birthdays=bool(entry.options.get(CONF_BIRTHDAYS, False)))
+        self._window_lock = asyncio.Lock()
         self._full_sync_due = False
         self._people_at: datetime | None = None
         self.changes_allowed: bool = bool(entry.options.get(CONF_ALLOW_CHANGES, False))
@@ -366,26 +369,48 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
     async def async_create_event(self, payload: dict) -> str | None:
         """Create an event in TimeTree and show it right away."""
         self._account.spend_budget()
-        raw = await self._async_with_session(
-            lambda: self._client.async_create_event(self._calendar_id, payload)
-        )
+        before = self.store.uids()
+        try:
+            raw = await self._async_with_session(
+                lambda: self._client.async_create_event(self._calendar_id, payload)
+            )
+        except TimeTreeWriteUncertain:
+            # The answer got lost. Look instead of asking the user to try again,
+            # which could create the event twice.
+            await self.async_refresh()
+            for uid in self.store.uids() - before:
+                if _matches(self.store.raw(uid), payload, ("title", "start_at", "end_at", "all_day")):
+                    return uid
+            raise
         await self._async_show_change(raw)
         return str(raw["uuid"]) if raw else None
 
     async def async_update_event(self, uid: str, payload: dict) -> None:
         """Change an event in TimeTree and show the result right away."""
         self._account.spend_budget()
-        raw = await self._async_with_session(
-            lambda: self._client.async_update_event(self._calendar_id, uid, payload)
-        )
+        try:
+            raw = await self._async_with_session(
+                lambda: self._client.async_update_event(self._calendar_id, uid, payload)
+            )
+        except TimeTreeWriteUncertain:
+            await self.async_refresh()
+            if self.last_update_success and _matches(self.store.raw(uid), payload, tuple(payload)):
+                return
+            raise
         await self._async_show_change(raw)
 
     async def async_delete_event(self, uid: str) -> None:
         """Delete an event in TimeTree and hide it right away."""
         self._account.spend_budget()
-        await self._async_with_session(
-            lambda: self._client.async_delete_event(self._calendar_id, uid)
-        )
+        try:
+            await self._async_with_session(
+                lambda: self._client.async_delete_event(self._calendar_id, uid)
+            )
+        except TimeTreeWriteUncertain:
+            await self.async_refresh()
+            if self.last_update_success and not self.store.has(uid):
+                return
+            raise
         self.store.discard(uid)
         await self._async_show_change(None)
 
@@ -394,18 +419,23 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
         # Only a complete event may replace the known one.
         if raw and "start_at" in raw and "end_at" in raw:
             self.store.put(raw)
-        await self._async_build_window()
-        self.async_update_listeners()
+        try:
+            await self._async_build_window()
+            self.async_update_listeners()
+        except Exception:  # noqa: BLE001 – the change is saved, showing it can wait for the sync
+            _LOGGER.exception("Could not show a saved change right away")
         self.config_entry.async_create_background_task(
             self.hass, self.async_request_refresh(), f"{DOMAIN}_sync_after_change"
         )
 
     async def _async_build_window(self) -> None:
         """Expand the occurrences around now (CPU-bound, off the event loop)."""
-        now = dt_util.now()
-        await self.hass.async_add_executor_job(
-            self.store.build_window, now.tzinfo, now - WINDOW_PAST, now + WINDOW_FUTURE
-        )
+        # One at a time, so that the last one to finish has seen every change.
+        async with self._window_lock:
+            now = dt_util.now()
+            await self.hass.async_add_executor_job(
+                self.store.build_window, now.tzinfo, now - WINDOW_PAST, now + WINDOW_FUTURE
+            )
 
     async def _async_refresh_people(self) -> None:
         """Names of the calendar's members, at most once per hour; never fatal."""
@@ -549,6 +579,11 @@ class TimeTreeCoordinator(DataUpdateCoordinator[EventStore]):
             return self.store
 
         raise UpdateFailed("TimeTree sync gave up")  # pragma: no cover
+
+
+def _matches(raw: dict | None, payload: dict, keys: tuple[str, ...]) -> bool:
+    """Whether TimeTree has stored what we sent (empty and missing are the same)."""
+    return raw is not None and all((raw.get(k) or None) == (payload.get(k) or None) for k in keys)
 
 
 def coordinator_for_entity(hass: HomeAssistant, entity_id: str) -> TimeTreeCoordinator | None:

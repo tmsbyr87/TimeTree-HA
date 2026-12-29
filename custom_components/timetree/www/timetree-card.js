@@ -38,6 +38,7 @@ const STRINGS = {
     save: "Speichern", saving: "Speichere …", cancel: "Abbrechen", fTitle: "Titel", fTitleHint: "z. B. Fußball morgen 17:30", from: "Von", to: "Bis",
     fPlace: "Ort", fNote: "Notiz", more2: "Ort und Notiz", take: (x) => `${x} übernehmen`, needTitle: "Bitte einen Titel eingeben.",
     badTimes: "Das Ende liegt vor dem Beginn.", failed: "Das hat nicht geklappt.", saved: "Termin gespeichert", removed: "Termin gelöscht",
+    unsure: "Verbindung verloren: Es ist unklar, ob gespeichert wurde. Bitte im Kalender nachsehen.", look: "Im Kalender nachsehen",
     series: "Serientermin – ändern geht nur in der TimeTree-App", everyone: "Alle", onlyPerson: (n) => `Nur Termine mit ${n}`,
   },
   en: {
@@ -60,6 +61,7 @@ const STRINGS = {
     save: "Save", saving: "Saving …", cancel: "Cancel", fTitle: "Title", fTitleHint: "e.g. Football tomorrow 17:30", from: "From", to: "To",
     fPlace: "Location", fNote: "Note", more2: "Location and note", take: (x) => `Use ${x}`, needTitle: "Please enter a title.",
     badTimes: "The end is before the start.", failed: "That did not work.", saved: "Event saved", removed: "Event deleted",
+    unsure: "Connection lost: it is unclear whether this was saved. Please check the calendar.", look: "Check the calendar",
     series: "Recurring event – can only be changed in the TimeTree app", everyone: "Everyone", onlyPerson: (n) => `Only events with ${n}`,
   },
 };
@@ -478,9 +480,12 @@ const wordEdge = (w) => new RegExp(`(^|[\\s,])${w}(?=$|[\\s,.!?])`, "i");
 function readTitle(text, locale, today) {
   let rest = ` ${text} `; const out = {};
   const cut = (m) => { rest = rest.replace(m, " "); };
-  const range = rest.match(/\s(?:um |at |ab |from |von )?(\d{1,2})[:.](\d{2})(?:\s?(?:uhr|h))?(?:\s?(?:-|–|bis|to|until)\s?(\d{1,2})(?:[:.](\d{2}))?)?(?:\s?(?:uhr|h))?(?=[\s,])/i);
-  const hour = range ? null : rest.match(/\s(?:um |ab |von )?(\d{1,2})(?:\s?(?:-|–|bis)\s?(\d{1,2}))?\s?uhr(?=[\s,])/i);
-  const ampm = range || hour ? null : rest.match(/\s(?:at )?(\d{1,2})(?::(\d{2}))?\s?(am|pm)(?=[\s,])/i);
+  // am/pm first: "11:45 pm" must not be read as 11:45
+  const ampm = [...rest.matchAll(/\s(?:at |from )?(\d{1,2})(?:[:.](\d{2}))?\s?(am|pm)?(?:\s?(?:-|–|to|until)\s?(\d{1,2})(?:[:.](\d{2}))?\s?(am|pm))?(?=[\s,])/gi)].find((m) => (m[3] || m[6])
+    && !(/^de/.test(locale || "") && /\sam$/i.test(m[0]))); // German: "9 am Freitag"
+  const range = ampm ? null : rest.match(/\s(?:um |at |ab |from |von )?(\d{1,2})[:.](\d{2})(?:\s?(?:uhr|h))?(?:\s?(?:-|–|bis|to|until)\s?(\d{1,2})(?:[:.](\d{2}))?)?(?:\s?(?:uhr|h))?(?=[\s,])/i);
+  const hour = ampm || range ? null : rest.match(/\s(?:um |ab |von )?(\d{1,2})(?:\s?(?:-|–|bis)\s?(\d{1,2}))?\s?uhr(?=[\s,])/i);
+  const h24 = (h, half) => (+h >= 1 && +h <= 12 ? (+h % 12) + (/pm/i.test(half) ? 12 : 0) : 99);
   const ok = (h, m) => h < 24 && m < 60;
   const put = (m, h1, m1, h2, m2) => {
     if (!ok(h1, m1) || (h2 !== null && !ok(h2, m2))) return;
@@ -489,7 +494,7 @@ function readTitle(text, locale, today) {
   // "3.10" is a date for most of Europe, not ten past three
   if (range && !(/\.\d/.test(range[0]) && !/:|uhr|um |-|–|bis/i.test(range[0]))) put(range, +range[1], +range[2], range[3] === undefined ? null : +range[3], +(range[4] || 0));
   else if (hour) put(hour, +hour[1], 0, hour[2] === undefined ? null : +hour[2], 0);
-  else if (ampm && +ampm[1] >= 1 && +ampm[1] <= 12) put(ampm, (+ampm[1] % 12) + (/pm/i.test(ampm[3]) ? 12 : 0), +(ampm[2] || 0), null, 0);
+  else if (ampm) put(ampm, h24(ampm[1], ampm[3] || ampm[6]), +(ampm[2] || 0), ampm[4] === undefined ? null : h24(ampm[4], ampm[6]), +(ampm[5] || 0));
 
   const days = [[/übermorgen/.source, 2], ["morgen", 1], ["tomorrow", 1], ["heute", 0], ["today", 0]];
   for (let i = 1; i <= 7; i++) for (const l of new Set([locale || "en", "de", "en"])) {
@@ -1165,7 +1170,7 @@ class TimeTreeCard extends HTMLElement {
     bd.addEventListener("click", (ev) => { if (ev.target === bd && !(this._form && this._form.dirty)) this._closeDialog(); });
     this._wireDialog(bd);
     if (!this._escHandler) {
-      this._escHandler = (ev) => { if (ev.key === "Escape") this._closeDialog(); };
+      this._escHandler = (ev) => { if (ev.key === "Escape" && !(this._form && this._form.dirty)) this._closeDialog(); };
       window.addEventListener("keydown", this._escHandler);
     }
   }
@@ -1293,7 +1298,8 @@ class TimeTreeCard extends HTMLElement {
     return this._config.show_add && !!e.uid && isTimeTree(this._hass, e.entity) && supports(this._hass, e.entity, FEATURE.UPDATE);
   }
 
-  _formLabels(entity) { return isTimeTree(this._hass, entity) ? labelsOf(this._hass, [entity]) : []; }
+  // in the order of the TimeTree app
+  _formLabels(entity) { return isTimeTree(this._hass, entity) ? labelsOf(this._hass, [entity]).sort((a, b) => Number(a.id) - Number(b.id)) : []; }
 
   _defaultLabel(entity) {
     const labels = this._formLabels(entity); if (!labels.length) return "";
@@ -1371,10 +1377,11 @@ class TimeTreeCard extends HTMLElement {
           ${f.error ? `<div class="err" role="alert">${esc(f.error)}</div>` : ""}
           ${f.sure ? `<div class="err">${t("removeHint")}</div>` : ""}
           <div class="actions">
-            ${f.mode === "edit" && supports(this._hass, f.entity, FEATURE.DELETE) ? `<button type="button" class="btn danger${f.sure ? " sure" : ""}" id="tt-del"${off}><ha-icon icon="mdi:delete-outline"></ha-icon>${t(f.sure ? "removeSure" : "remove")}</button>` : ""}
+            ${f.mode === "edit" && !f.unsure && supports(this._hass, f.entity, FEATURE.DELETE) ? `<button type="button" class="btn danger${f.sure ? " sure" : ""}" id="tt-del"${off}><ha-icon icon="mdi:delete-outline"></ha-icon>${t(f.sure ? "removeSure" : "remove")}</button>` : ""}
             <span class="grow"></span>
             <button type="button" class="btn" id="tt-cancel"${off}>${t("cancel")}</button>
-            <button type="submit" class="btn primary" id="tt-save"${off}>${t(f.busy ? "saving" : "save")}</button>
+            ${f.unsure ? `<button type="button" class="btn primary" id="tt-look">${t("look")}</button>`
+              : `<button type="submit" class="btn primary" id="tt-save"${off}>${t(f.busy ? "saving" : "save")}</button>`}
           </div>
         </form>
       </div></div></div>`;
@@ -1385,10 +1392,13 @@ class TimeTreeCard extends HTMLElement {
     const bind = (id, key, after) => {
       const el = $(id); if (!el) return;
       el.value = f[key];
-      el.addEventListener("input", () => { const old = f[key]; f[key] = el.value; f.dirty = true; if (after) after(old); });
+      el.addEventListener("input", () => { f[key] = el.value; f.dirty = true; if (after) after(); });
     };
     const show = () => { for (const [id, k] of [["tt-d1", "d1"], ["tt-t1", "t1"], ["tt-d2", "d2"], ["tt-t2", "t2"]]) { const el = $(id); if (el && el.value !== f[k]) el.value = f[k]; } };
-    // moving the start keeps the length
+    // Moving the start keeps the length. While a field is being cleared and
+    // retyped there is no valid start, so measure from the last valid one.
+    const good = { d1: f.d1, t1: f.t1 };
+    const startMoved = () => { if (!f.d1 || !f.t1) return; moveEnd(good.d1, good.t1); good.d1 = f.d1; good.t1 = f.t1; };
     const moveEnd = (d1, t1) => {
       if (!d1 || !t1 || !f.d1 || !f.t1 || !f.d2 || !f.t2) return;
       if (f.allDay) f.d2 = dayKey(addDays(fromKeys(f.d1), Math.max(0, Math.round((fromKeys(f.d2) - fromKeys(d1)) / 86400000))));
@@ -1427,14 +1437,18 @@ class TimeTreeCard extends HTMLElement {
     hint.addEventListener("click", accept);
     // Enter takes the suggestion first, the next Enter saves
     $("tt-title").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && idea) { ev.preventDefault(); accept(); } });
-    bind("tt-d1", "d1", (old) => moveEnd(old, f.t1)); bind("tt-t1", "t1", (old) => moveEnd(f.d1, old));
+    bind("tt-d1", "d1", startMoved); bind("tt-t1", "t1", startMoved);
     bind("tt-d2", "d2"); bind("tt-t2", "t2"); bind("tt-place", "place"); bind("tt-note", "note");
     bind("tt-cal", "entity", () => { f.label = this._defaultLabel(f.entity); this._render(); });
     $("tt-all").addEventListener("change", (ev) => { f.allDay = ev.target.checked; f.dirty = true; this._render(); });
     bd.querySelectorAll("[data-label]").forEach((el) => el.addEventListener("click", () => { f.label = el.dataset.label; f.labelPicked = f.dirty = true; this._render(); }));
     if ($("tt-more")) $("tt-more").addEventListener("click", () => { f.more = true; this._render(); const p = this._dlgEl.querySelector("#tt-place"); if (p) p.focus(); });
     $("tt-cancel").addEventListener("click", () => this._closeDialog());
-    if ($("tt-del")) $("tt-del").addEventListener("click", () => { if (f.sure) this._removeEvent(); else { f.sure = true; this._render(); } });
+    if ($("tt-look")) $("tt-look").addEventListener("click", () => { this._closeDialog(); this._maybeFetch(true); });
+    if ($("tt-del")) $("tt-del").addEventListener("click", () => { 
+      // the confirmation appears in the same place: a double tap must not confirm it
+      if (!f.sure) { f.sure = Date.now(); this._render(); } else if (Date.now() - f.sure > 600) this._removeEvent();
+    });
     bd.querySelector("form").addEventListener("submit", (ev) => { ev.preventDefault(); this._saveEvent(); });
   }
 
@@ -1446,7 +1460,7 @@ class TimeTreeCard extends HTMLElement {
   }
 
   async _saveEvent() {
-    const f = this._form; if (!f || f.busy) return;
+    const f = this._form; if (!f || f.busy || f.unsure) return;
     const fail = (msg) => { f.error = msg; f.busy = false; this._render(); };
     if (!f.title.trim()) { fail(this._t("needTitle")); this._focusTitle(); return; }
     if (!f.d1 || !f.d2 || (!f.allDay && (!f.t1 || !f.t2)) || fromKeys(f.d2, f.allDay ? "" : f.t2) < fromKeys(f.d1, f.allDay ? "" : f.t1)) { fail(this._t("badTimes")); return; }
@@ -1474,7 +1488,13 @@ class TimeTreeCard extends HTMLElement {
     try {
       await this._hass.callService(domain, service, { entity_id: f.entity, ...data }, undefined, false);
     } catch (err) {
-      f.busy = false; f.sure = false; f.error = (err && err.message) || this._t("failed");
+      f.busy = false; f.sure = false;
+      // Without an answer from Home Assistant, or from TimeTree behind it, the
+      // change may have been saved. Saving again could create the event twice.
+      const answered = err && typeof err.code === "string" && err.code !== "timeout";
+      f.unsure = !answered || err.translation_key === "write_uncertain";
+      f.error = answered ? String(err.message || this._t("failed")).replace(/^Validation error: /, "") : this._t("unsure");
+      if (f.unsure) this._maybeFetch(true);
       if (this._form === f) this._render();
       return;
     }

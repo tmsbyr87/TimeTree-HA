@@ -46,11 +46,13 @@
         "data": {
           "calendars": "Kalender",
           "scan_interval": "Abfrage-Intervall (Minuten)",
-          "allow_changes": "Termine anlegen und bearbeiten"
+          "allow_changes": "Termine anlegen und bearbeiten",
+          "birthdays": "Geburtstage der Mitglieder anzeigen"
         },
         "description": "Welche Kalender synchronisiert werden und wie oft TimeTree nach Änderungen gefragt wird. Abgewählte Kalender werden samt Entitäten aus Home Assistant entfernt.",
         "data_description": {
-          "allow_changes": "Alle, die den Kalender in Home Assistant steuern dürfen, können Termine anlegen, ändern und löschen. Änderungen werden in TimeTree gespeichert und sind für alle Mitglieder des Kalenders sichtbar."
+          "allow_changes": "Alle, die den Kalender in Home Assistant steuern dürfen, können Termine anlegen, ändern und löschen. Änderungen werden in TimeTree gespeichert und sind für alle Mitglieder des Kalenders sichtbar.",
+          "birthdays": "Zeigt die Geburtstage, die Mitglieder in TimeTree freigegeben haben, als ganztägige Termine."
         }
       }
     },

@@ -9,9 +9,11 @@ import pytest
 
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError, Unauthorized
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.timetree.api import (
+    SyncResult,
     TimeTreeLabel,
     TimeTreeWriteRejected,
     TimeTreeWriteUncertain,
@@ -161,6 +163,74 @@ async def test_users_without_control_permission_are_refused(
             context=Context(user_id=hass_read_only_user.id),
         )
     assert fake_client.writes == []
+
+
+async def test_dialog_sends_only_what_was_changed(hass: HomeAssistant, fake_client, hass_ws_client) -> None:
+    """Older dialogs do not know the location; it must survive a rename."""
+    coordinator, entity_id = await _setup(hass)
+    shown = coordinator.data.shown("42-1")
+    event = {"summary": "Renamed", "dtstart": shown.dtstart.isoformat(), "dtend": shown.dtend.isoformat()}
+    ws = await hass_ws_client(hass)
+    message = {"type": "calendar/event/update", "entity_id": entity_id, "uid": "42-1"}
+    await ws.send_json_auto_id({**message, "event": event})
+    assert (await ws.receive_json())["success"]
+    assert fake_client.writes == [("update", 42, "42-1", {"title": "Renamed"})]
+    await ws.send_json_auto_id({**message, "event": {**event, "summary": "Event 42", "location": ""}})
+    assert (await ws.receive_json())["success"]
+    assert fake_client.writes[-1][3]["location"] == ""
+
+
+async def test_lost_answer_is_resolved_by_looking(hass: HomeAssistant, fake_client) -> None:
+    """The event was saved, only the answer got lost: no error, no second event."""
+    coordinator, entity_id = await _setup(hass)
+    fake_client.write_error = TimeTreeWriteUncertain("TimeoutError")
+    sync = fake_client.async_sync_all_events
+
+    async def _sync(self, calendar_id, since):
+        result = await sync(self, calendar_id, since)
+        saved = [{**w[2], "uuid": "saved", "type": 0} for w in fake_client.writes if w[1] == calendar_id]
+        return SyncResult(result.events + saved, result.since, False)
+
+    with patch.object(fake_client, "async_sync_all_events", _sync):
+        answer = await hass.services.async_call(
+            DOMAIN,
+            "create_event",
+            {"entity_id": entity_id, "summary": "Once", **_times()},
+            blocking=True,
+            return_response=True,
+        )
+    assert answer == {"uid": "saved"}
+    assert len(fake_client.writes) == 1
+    assert [i.summary for i in coordinator.data.window].count("Once") == 1
+
+
+async def test_showing_a_change_never_fails_the_change(hass: HomeAssistant, fake_client) -> None:
+    coordinator, entity_id = await _setup(hass)
+    with patch.object(coordinator.store, "build_window", side_effect=RuntimeError("boom")):
+        await hass.services.async_call(
+            DOMAIN, "create_event", {"entity_id": entity_id, "summary": "x", **_times()}, blocking=True
+        )
+    assert len(fake_client.writes) == 1
+
+
+async def test_label_calendar_reaches_only_its_own_events(hass: HomeAssistant, fake_client) -> None:
+    fake_client.labels = {3: TimeTreeLabel(3, "Kids", "#3b9aa5"), 4: TimeTreeLabel(4, "Work", "#111111")}
+    await _setup(hass)
+    registry = er.async_get(hass)
+    ids = {e.unique_id: e.entity_id for e in registry.entities.values() if e.platform == DOMAIN}
+    for entity, key in (
+        (ids["timetree_42_label_4"], "unknown_event"),
+        (ids["timetree_42_events_today"], "not_a_timetree_calendar"),
+    ):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(
+                DOMAIN, "delete_event", {"entity_id": entity, "uid": "42-1"}, blocking=True
+            )
+        assert err.value.translation_key == key
+    assert fake_client.writes == []
+    own = {"entity_id": ids["timetree_42_label_3"], "uid": "42-1"}
+    await hass.services.async_call(DOMAIN, "delete_event", own, blocking=True)
+    assert len(fake_client.writes) == 1
 
 
 async def test_calendar_dialog(hass: HomeAssistant, fake_client, hass_ws_client) -> None:

@@ -98,8 +98,13 @@ async def _translated[T](call: Awaitable[T]) -> T:
         raise _failed("unavailable") from err
 
 
-def _check_event(coordinator: TimeTreeCoordinator, uid: str) -> None:
-    if not UID_RE.match(uid) or not coordinator.data.has(uid):
+def _check_event(coordinator: TimeTreeCoordinator, uid: str, only_label: int | None) -> None:
+    if (
+        not UID_RE.match(uid)
+        or not coordinator.data.has(uid)
+        # a label calendar only reaches its own events
+        or (only_label is not None and coordinator.data.label_id_of(uid) != only_label)
+    ):
         raise _invalid("unknown_event")
     if coordinator.data.is_recurring(uid):
         raise _invalid("recurring_event")
@@ -141,11 +146,16 @@ async def async_create(
     return await _translated(coordinator.async_create_event(payload))
 
 
-async def async_update(coordinator: TimeTreeCoordinator, uid: str, changes: dict[str, Any]) -> None:
+async def async_update(
+    coordinator: TimeTreeCoordinator,
+    uid: str,
+    changes: dict[str, Any],
+    only_label: int | None = None,
+) -> None:
     """Change the given fields of a single (not recurring) event."""
     if not coordinator.changes_allowed:
         raise _invalid("changes_disabled")
-    _check_event(coordinator, uid)
+    _check_event(coordinator, uid, only_label)
     try:
         payload = update_payload(changes, _tz_name(coordinator.hass))
     except InvalidEvent as err:
@@ -154,11 +164,13 @@ async def async_update(coordinator: TimeTreeCoordinator, uid: str, changes: dict
         await _translated(coordinator.async_update_event(uid, payload))
 
 
-async def async_delete(coordinator: TimeTreeCoordinator, uid: str) -> None:
+async def async_delete(
+    coordinator: TimeTreeCoordinator, uid: str, only_label: int | None = None
+) -> None:
     """Delete a single (not recurring) event."""
     if not coordinator.changes_allowed:
         raise _invalid("changes_disabled")
-    _check_event(coordinator, uid)
+    _check_event(coordinator, uid, only_label)
     await _translated(coordinator.async_delete_event(uid))
 
 
@@ -175,7 +187,7 @@ async def _async_target(hass: HomeAssistant, call: ServiceCall) -> tuple[TimeTre
         if not user.permissions.check_entity(entity_id, POLICY_CONTROL):
             raise Unauthorized(context=call.context, entity_id=entity_id, permission=POLICY_CONTROL)
     coordinator = coordinator_for_entity(hass, entity_id)
-    if coordinator is None:
+    if coordinator is None or not entity_id.startswith("calendar."):
         raise _invalid("not_a_timetree_calendar")
     entry = er.async_get(hass).async_get(entity_id)
     _, is_label, label = (entry.unique_id if entry else "").rpartition("_label_")
@@ -230,17 +242,17 @@ def async_register_actions(hass: HomeAssistant) -> None:
         return {"uid": uid} if call.return_response else None
 
     async def _update(call: ServiceCall) -> None:
-        coordinator, _ = await _async_target(hass, call)
+        coordinator, own_label = await _async_target(hass, call)
         changes = {k: call.data[k] for k in ("summary", "description", "location") if k in call.data}
         if span := _span(call.data, required=False):
             changes["start"], changes["end"] = span
         if (label_id := _label(coordinator, call.data.get("label"))) is not None:
             changes["label_id"] = label_id
-        await async_update(coordinator, call.data["uid"], changes)
+        await async_update(coordinator, call.data["uid"], changes, own_label)
 
     async def _delete(call: ServiceCall) -> None:
-        coordinator, _ = await _async_target(hass, call)
-        await async_delete(coordinator, call.data["uid"])
+        coordinator, own_label = await _async_target(hass, call)
+        await async_delete(coordinator, call.data["uid"], own_label)
 
     hass.services.async_register(
         DOMAIN, SERVICE_CREATE, _create, schema=CREATE_SCHEMA, supports_response=SupportsResponse.OPTIONAL

@@ -145,7 +145,7 @@ class TimeTreeCalendarEntity(CoordinatorEntity[TimeTreeCoordinator], CalendarEnt
             ],
         }
 
-    # Label given to events created through this entity.
+    # Label calendars: label of new events, and the only events to change.
     _new_event_label: int | None = None
 
     async def async_create_event(self, **kwargs: Any) -> None:
@@ -173,18 +173,19 @@ class TimeTreeCalendarEntity(CoordinatorEntity[TimeTreeCoordinator], CalendarEnt
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="recurring_event"
             )
-        # the dialog always sends the whole event: a missing text was cleared
-        await actions.async_update(
-            self.coordinator,
-            uid,
-            {
-                "summary": event.get("summary"),
-                "start": event["dtstart"],
-                "end": event["dtend"],
-                "description": event.get("description"),
-                "location": event.get("location"),
-            },
-        )
+        # The dialog sends the whole event as shown here. Pass on only what was
+        # changed: older versions of the dialog do not know the location, and
+        # placeholders for empty titles must not be written to TimeTree.
+        shown = self.coordinator.data.shown(uid)
+        changes = {
+            key: event[key]
+            for key in ("summary", "description", "location")
+            if key in event and (event[key] or "") != ((getattr(shown, key, None)) or "")
+        }
+        start, end = event["dtstart"], event["dtend"]
+        if shown is None or (start, end) != (shown.dtstart, shown.dtend):
+            changes["start"], changes["end"] = start, end
+        await actions.async_update(self.coordinator, uid, changes, self._new_event_label)
 
     async def async_delete_event(
         self,
@@ -193,7 +194,7 @@ class TimeTreeCalendarEntity(CoordinatorEntity[TimeTreeCoordinator], CalendarEnt
         recurrence_range: str | None = None,
     ) -> None:
         """Delete a single event (calendar dialog)."""
-        await actions.async_delete(self.coordinator, uid)
+        await actions.async_delete(self.coordinator, uid, self._new_event_label)
 
     def _includes(self, item) -> bool:
         """Whether an occurrence belongs to this entity (all of them here)."""
