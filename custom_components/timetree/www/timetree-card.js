@@ -383,6 +383,8 @@ const STYLE = `
     text-shadow: 0 0 24px rgba(255,214,102,.9), 0 2px 10px rgba(0,0,0,.75); font-size: clamp(72px, 34cqw, 260px); }
   .nyover .big.wish { font-size: clamp(26px, 9cqw, 84px); }
   @media (prefers-reduced-motion: no-preference) { .nyover .big span { animation: nypop 900ms ease-out both; } }
+  .nyover .big.wish span { animation: nywish 9s ease both; }
+  @keyframes nywish { from { transform: scale(1.4); opacity: 0 } 8% { transform: none; opacity: 1 } 80% { opacity: 1 } to { transform: scale(.97); opacity: 0 } }
   @keyframes nypop { from { transform: scale(1.7); opacity: 0 } 35% { transform: none; opacity: 1 } to { transform: scale(.94); opacity: .85 } }
 
   /* ---- detail dialog ---- */
@@ -582,11 +584,12 @@ function fireworks(host, seconds) {
   const box = host.getBoundingClientRect(); const w = box.width; const h = box.height;
   canvas.width = w * scale; canvas.height = h * scale; if (ctx) ctx.scale(scale, scale);
   let rockets = []; let sparks = []; let next = 0; let last = 0; let begin = 0; let frame = 0;
+  const size = Math.max(190, Math.min(420, (w + h) * 0.26)); // speed of the sparks in px/s
   const rnd = (a, b) => a + Math.random() * (b - a);
   const stop = () => { cancelAnimationFrame(frame); canvas.remove(); };
   const burst = (r) => {
-    const n = Math.round(rnd(34, 58)); const power = rnd(0.7, 1.15) * Math.min(w, h) * 0.55; const ring = Math.random() < 0.3;
-    for (let i = 0; i < n && sparks.length < 480; i++) {
+    const n = Math.round(rnd(46, 80)); const power = rnd(0.75, 1.25) * size; const ring = Math.random() < 0.3;
+    for (let i = 0; i < n && sparks.length < 520; i++) {
       const a = (i / n) * Math.PI * 2; const v = power * (ring ? 1 : Math.sqrt(Math.random()));
       sparks.push({ x: r.x, y: r.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 1, fade: rnd(0.55, 0.95), c: Math.random() < 0.15 ? "#ffffff" : r.c });
     }
@@ -596,17 +599,19 @@ function fireworks(host, seconds) {
     const dt = Math.min(0.05, (t - last) / 1000); last = t; const age = (t - begin) / 1000;
     if (age < seconds && t >= next) {
       rockets.push({ x: rnd(0.12, 0.88) * w, y: h, to: rnd(0.12, 0.5) * h, v: h * rnd(0.9, 1.25), c: SPARKS[Math.floor(rnd(0, SPARKS.length))] });
-      next = t + rnd(180, 620);
+      next = t + rnd(180, 620) * Math.max(0.55, Math.min(1.2, 640 / w)); // wide cards get more
     }
-    ctx.clearRect(0, 0, w, h);
+    // fade the last picture instead of wiping it: every spark draws a tail
+    ctx.globalCompositeOperation = "destination-out"; ctx.globalAlpha = 1; ctx.fillStyle = `rgba(0,0,0,${Math.min(1, dt * 9)})`; ctx.fillRect(0, 0, w, h);
+    ctx.globalCompositeOperation = "lighter";
     rockets = rockets.filter((r) => {
       r.y -= r.v * dt; if (r.y <= r.to) { burst(r); return false; }
-      ctx.globalAlpha = 0.9; ctx.fillStyle = "#ffe9a8"; ctx.fillRect(r.x - 1, r.y, 2, 12); return true;
+      ctx.globalAlpha = 0.9; ctx.fillStyle = "#ffe9a8"; ctx.fillRect(r.x - 1.5, r.y, 3, 10); return true;
     });
     sparks = sparks.filter((s) => {
       s.life -= s.fade * dt; if (s.life <= 0) return false;
       s.vx *= 1 - 1.6 * dt; s.vy = s.vy * (1 - 1.6 * dt) + h * 0.28 * dt; s.x += s.vx * dt; s.y += s.vy * dt;
-      ctx.globalAlpha = s.life; ctx.fillStyle = s.c; ctx.beginPath(); ctx.arc(s.x, s.y, 1.2 + 1.6 * s.life, 0, 7); ctx.fill(); return true;
+      ctx.globalAlpha = s.life; ctx.fillStyle = s.c; ctx.beginPath(); ctx.arc(s.x, s.y, 1.4 + 1.9 * s.life, 0, 7); ctx.fill(); return true;
     });
     if (age >= seconds && !rockets.length && !sparks.length) stop(); else frame = requestAnimationFrame(draw);
   };
